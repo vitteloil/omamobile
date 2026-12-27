@@ -46,6 +46,20 @@ cp -- "$IMAGE" "$uni/blob/Image"
 cp -- "$DTB" "$uni/blob/dtb"
 cp -- "$INITRAMFS" "$uni/blob/ramdisk"
 
+# herolte_defconfig starts the kernel at 0x90000000, 18 MiB below S-Boot's
+# debug area (sec-debug@91200000 in the DTS). Our kernel is bigger: it ran into
+# that area, and Linux then could not reserve it and used the rest as RAM.
+# 0x8a000000 is clear of the ramdisk (0x84000000) and uniLoader (0x87000000).
+kernel_at=0x8a000000 reserved_at=0x91200000 loader_at=0x87000000
+image_size=$(od -An -t u8 -j 16 -N 8 "$IMAGE" | tr -d ' ')
+((kernel_at + image_size <= reserved_at)) ||
+  { echo "kernel Image needs $image_size bytes, more than fit below $reserved_at" >&2; exit 1; }
+blobs=$(cat -- "$IMAGE" "$DTB" "$INITRAMFS" | wc -c)
+((loader_at + blobs + 0x100000 <= kernel_at)) ||
+  { echo "uniLoader with its $blobs bytes of payload would reach the kernel at $kernel_at" >&2; exit 1; }
+sed -i "s/^CONFIG_PAYLOAD_ENTRY=.*/CONFIG_PAYLOAD_ENTRY=$kernel_at/" "$uni/configs/herolte_defconfig"
+grep -qx "CONFIG_PAYLOAD_ENTRY=$kernel_at" "$uni/configs/herolte_defconfig" ||
+  { echo "herolte_defconfig has no CONFIG_PAYLOAD_ENTRY to set" >&2; exit 1; }
 make -C "$uni" ARCH=aarch64 CROSS_COMPILE=aarch64-linux-gnu- herolte_defconfig >/dev/null
 make -C "$uni" ARCH=aarch64 CROSS_COMPILE=aarch64-linux-gnu- -j"${JOBS:-$(nproc)}" >/dev/null
 [[ -f $uni/uniLoader ]] || { echo "uniLoader build produced no uniLoader binary" >&2; exit 1; }
