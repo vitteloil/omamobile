@@ -1,0 +1,67 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# The init's RNDIS link watchdog (no phone): a link with traffic is left
+# alone, a dead one that still says "configured" is rebound, every third try
+# re-probes the controller, and the trace of the failure is kept.
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+fail() { printf 'not ok - %s\n' "$1" >&2; exit 1; }
+pass() { printf 'ok - %s\n' "$1"; }
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+init=initramfs/init
+sed -n '/^usb_watch_start() {$/,/^}$/p; /^usb_watch_rebind() {$/,/^}$/p; /^usb_watch() {$/,/^}$/p' "$init" |
+  sed -E "s#(^|[^[:alnum:]_])/(sys|run|dev)/#\1$t/\2/#g" > "$t/fn"
+grep -q '^usb_watch() {' "$t/fn" || fail "init has usb_watch"
+! grep -nE '(^|[ "=])/(sys|run|dev)/' "$t/fn" | grep -v /dev/null || fail "a real path is left in the test copy"
+sed -i "s#$t/dev/null#/dev/null#g" "$t/fn"
+
+# run SECONDS ARP STATE [RX_EVERY]: play the watchdog against a fake host.
+# ARP is ok/dead/back:N (answers from the Nth rebind); sleep is simulated.
+run() {
+  rm -rf "$t/sys" "$t/run" "$t/dev"
+  mkdir -p "$t"/{run,dev} "$t"/sys/{fs/pstore,class/udc/u.usb,class/net/usb0/statistics,kernel/config/usb_gadget/g1} \
+    "$t/sys/bus/platform/drivers/exynos-dwc3/soc@0:usb@15400000" "$t"/sys/kernel/tracing/events/dwc3/{dwc3_readl,dwc3_writel}
+  echo "$3" > "$t/sys/class/udc/u.usb/state"
+  echo 0 > "$t/sys/class/net/usb0/statistics/rx_packets"
+  echo old-crash > "$t/sys/fs/pstore/console-ramoops-0"
+  echo 'x: dwc3_event: ep0in Transfer Not Ready' > "$t/sys/kernel/tracing/trace"
+  : > "$t/said"; echo 0 > "$t/clock"
+  END=$1 ARP=$2 RX=${4:-0} T=$t sh -c '
+    now() { read -r c < $T/clock; }
+    sleep() { now; c=$((c + $1)); echo $c > $T/clock; [ $c -lt $END ] || exit 0
+      [ $RX = 0 ] || [ $c -gt $RX ] || echo $c > $T/sys/class/net/usb0/statistics/rx_packets; }
+    say() { now; echo "$c $*" >> $T/said; }
+    mount() { :; }
+    arping() { case $ARP in ok) return 0;; back:*) [ $(grep -c "rebind [0-9]" $T/said) -ge ${ARP#back:} ];; *) return 1;; esac; }
+    . $T/fn; usb_watch' > "$t/out" 2>&1 || { cat "$t/out"; fail "the watchdog runs"; }
+}
+rebinds() { grep -c 'rebind [0-9]*$' "$t/said" || true; }
+
+run 600 ok configured
+[[ $(rebinds) == 0 ]] || { cat "$t/said"; fail "a host that answers ARP is left alone"; }
+run 600 dead configured 600
+[[ $(rebinds) == 0 ]] || fail "a host that sends packets is left alone"
+run 600 dead configured 40
+[[ $(rebinds) == 0 ]] || fail "a host that talked but never answers ARP may be idle"
+pass "a working link is never rebound"
+
+run 26 dead configured
+[[ $(rebinds) == 1 ]] || { cat "$t/said"; fail "a configured link with no traffic is rebound after 20 s"; }
+[[ $(cat "$t/sys/kernel/config/usb_gadget/g1/UDC") == u.usb ]] || fail "the gadget is bound again"
+[[ ! -e $t/sys/bus/platform/drivers/exynos-dwc3/unbind ]] || fail "the first try does not re-probe"
+grep -q 'ep0in Transfer Not Ready' "$t/run/usb-trace.1" || fail "the trace is kept"
+[[ -s $t/dev/pmsg0 ]] || fail "the end of the trace goes to pmsg"
+grep -q old-crash "$t/run/pstore-prev/console-ramoops-0" || fail "the previous boot's log is saved"
+[[ $(cat "$t/sys/kernel/tracing/events/dwc3/dwc3_readl/enable") == 0 ]] || fail "register reads are not traced"
+pass "a dead link is rebound and its trace kept"
+
+run 900 dead configured
+n=$(rebinds); ((n >= 10 && n <= 16)) || fail "retries back off to one a minute (got $n in 900 s)"
+[[ $(cat "$t/sys/bus/platform/drivers/exynos-dwc3/bind") == soc@0:usb@15400000 ]] || fail "the third try re-probes the controller"
+[[ $(grep -c re-probing "$t/said") == $((n / 3)) ]] || fail "only every third try re-probes"
+[[ $(ls "$t"/run/usb-trace.* | wc -l) == 5 ]] || fail "at most five traces are kept"
+run 900 back:2 configured
+[[ $(rebinds) == 2 ]] && grep -q 'link back after 2 rebinds' "$t/said" || { cat "$t/said"; fail "it stops once the link is back"; }
+run 60 dead 'not attached'
+[[ $(rebinds) == 1 ]] || fail "a link that never enumerates is rebound too"
+pass "retries back off, re-probe every third time and stop on success"

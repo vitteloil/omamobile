@@ -495,6 +495,78 @@ grep -q omamobile.ufs-probe /proc/cmdline && (
 
 say "ready"
 
+# RNDIS link watchdog, bring-up only (packed with the RNDIS marker). On
+# hero2lte the link sometimes dies while the controller still says
+# "configured", so judge it by traffic: received packets, or an ARP answer
+# from the host. A dead link is unbound and bound again, which the host sees
+# as a replug; every third try also re-probes the controller and its PHY. The
+# dwc3 trace of each failure is kept in /run/usb-trace.N and its tail in
+# pmsg, which survives a warm reset (/sys/fs/pstore). Ends at switch_root.
+usb_watch_start() {
+  mount -t pstore pstore /sys/fs/pstore 2>/dev/null
+  mkdir -p /run/pstore-prev && cp /sys/fs/pstore/* /run/pstore-prev/ 2>/dev/null
+  mount -t tracefs tracefs /sys/kernel/tracing 2>/dev/null
+  if [ -d /sys/kernel/tracing/events/dwc3 ]; then
+    echo 512 > /sys/kernel/tracing/buffer_size_kb
+    echo 1 > /sys/kernel/tracing/events/dwc3/enable
+    # register accesses would flood the buffer and slow the controller down
+    echo 0 > /sys/kernel/tracing/events/dwc3/dwc3_readl/enable
+    echo 0 > /sys/kernel/tracing/events/dwc3/dwc3_writel/enable
+  fi
+}
+usb_watch_rebind() {
+  local g=/sys/kernel/config/usb_gadget/g1 drv=/sys/bus/platform/drivers/exynos-dwc3
+  local try=$1 n=$1 dev udc
+  [ "$n" -gt 5 ] && n=5
+  if [ -f /sys/kernel/tracing/trace ]; then
+    tail -n 4000 /sys/kernel/tracing/trace > "/run/usb-trace.$n"
+    echo > /sys/kernel/tracing/trace
+    grep -E 'ep0|Set Configuration' "/run/usb-trace.$n" | tail -n 24 | cut -c40-190 > /dev/pmsg0
+  fi
+  echo "" > $g/UDC
+  sleep 2
+  if [ $((try % 3)) = 0 ]; then
+    dev=$(ls $drv 2>/dev/null | grep 'usb@' | head -1)
+    if [ -n "$dev" ]; then
+      say "USB watch: re-probing $dev"
+      echo "$dev" > $drv/unbind; sleep 1
+      echo "$dev" > $drv/bind; sleep 1
+    fi
+  fi
+  udc=$(ls /sys/class/udc 2>/dev/null | head -1)
+  [ -n "$udc" ] && echo "$udc" > $g/UDC
+}
+usb_watch() {
+  local state prev="" rx last=0 alive seen=0 arp=0 quiet=0 tries=0 limit=20
+  usb_watch_start
+  while sleep 4; do
+    alive=0
+    state=$(cat /sys/class/udc/*/state 2>/dev/null)
+    [ "$state" = "$prev" ] || { prev=$state; quiet=0; seen=0; arp=0; }
+    rx=$(cat /sys/class/net/usb0/statistics/rx_packets 2>/dev/null)
+    [ "${rx:-0}" = "$last" ] || { alive=1; seen=1; }
+    if [ "$state" = configured ] && arping -q -c 1 -w 1 -I usb0 172.16.42.2 >/dev/null 2>&1; then
+      alive=1; arp=1
+    fi
+    last=$(cat /sys/class/net/usb0/statistics/rx_packets 2>/dev/null); last=${last:-0}
+    if [ $alive = 1 ]; then
+      [ $tries = 0 ] || say "USB watch: link back after $tries rebinds"
+      quiet=0; tries=0; limit=20
+      continue
+    fi
+    # A host that talked but never answers ARP (other address) may just be idle
+    [ "$state" = configured ] && [ $seen = 1 ] && [ $arp = 0 ] && continue
+    quiet=$((quiet + 4))
+    [ $quiet -ge $limit ] || continue
+    tries=$((tries + 1))
+    say "USB watch: no traffic for ${quiet}s, state '$state', rebind $tries"
+    usb_watch_rebind $tries
+    quiet=0; prev=""
+    limit=$((limit + 20)); [ $limit -le 60 ] || limit=60
+  done
+}
+[ -f /etc/omamobile-usb-rndis ] && usb_watch &
+
 # Self-recovery for bring-up: if the host never configures the USB gadget,
 # show why on screen, then crash so the phone falls back to stock Android.
 if [ "$(cat /etc/omamobile-usb-recovery 2>/dev/null)" != no ]; then
