@@ -67,10 +67,11 @@ make_phone() {
   mkdir -p "$P/proc/device-tree" "$P/dev" "$P/sys/class/block"
   printf 'test,board-testdev\0test,soc\0' > "$P/proc/device-tree/compatible"
   printf '/dev/sda30 / ext4 rw 0 0\n' > "$P/proc/mounts"
-  local i=1 p
+  local i=1 p up
   for p in $parts; do
+    up=$(printf '%s' "$p" | tr 'a-z' 'A-Z')
     mkdir -p "$P/sys/class/block/sdd$i"
-    printf 'MAJOR=8\nMINOR=%d\nDEVNAME=sdd%d\nDEVTYPE=partition\nPARTNAME=%s\n' "$i" "$i" "$p" > "$P/sys/class/block/sdd$i/uevent"
+    printf 'MAJOR=8\nMINOR=%d\nDEVNAME=sdd%d\nDEVTYPE=partition\nPARTNAME=%s\n' "$i" "$i" "$up" > "$P/sys/class/block/sdd$i/uevent"
     echo 1 > "$P/sys/class/block/sdd$i/ro"
     # made-up contents, a few 512-byte sectors each, the same on every rebuild
     fill "made-up $p" $((512 * (i + 2))) > "$P/dev/sdd$i"
@@ -84,7 +85,7 @@ make_phone() {
   fill userdata 4096 > "$P/dev/sda30"
   chmod -R a-w "$P"
 }
-dev_of() { grep -lx "PARTNAME=$1" "$P"/sys/class/block/*/uevent | cut -d/ -f1- | xargs dirname | xargs basename; }
+dev_of() { grep -ilx "PARTNAME=$1" "$P"/sys/class/block/*/uevent | cut -d/ -f1- | xargs dirname | xargs basename; }
 # Changes one stand-in file, then makes the tree read-only again
 phone_edit() { chmod -R u+w "$P"; "$@"; chmod -R a-w "$P"; }
 tree_state() { (cd "$P" && find . -printf '%p %m %T@\n' | sort && find . -type f -exec sha256sum {} + | sort); }
@@ -196,7 +197,7 @@ refuse() {  # refuse WHAT PATTERN [ARGS...]: no copy, no directory left with ima
   untouched "refusing $what"
 }
 efs=$(dev_of efs)
-phone_edit sed -i 's/^PARTNAME=efs$/PARTNAME=efs_gone/' "$P/sys/class/block/$efs/uevent"
+phone_edit sed -i 's/^PARTNAME=EFS$/PARTNAME=EFS_gone/' "$P/sys/class/block/$efs/uevent"
 before=$(tree_state)
 refuse "a missing partition" 'efs: not found by PARTNAME' -d testdev
 make_phone; before=$(tree_state)
@@ -208,7 +209,7 @@ phone_edit sh -c "echo '/dev/$efs /mnt/efs ext4 ro 0 0' >> '$P/proc/mounts'"
 before=$(tree_state)
 refuse "a mounted partition" "efs: /dev/$efs is mounted" -d testdev
 make_phone
-phone_edit sed -i 's/^PARTNAME=devinfo$/PARTNAME=efs/' "$P/sys/class/block/$(dev_of devinfo)/uevent"
+phone_edit sed -i 's/^PARTNAME=DEVINFO$/PARTNAME=EFS/' "$P/sys/class/block/$(dev_of devinfo)/uevent"
 before=$(tree_state)
 refuse "a PARTNAME found twice" 'efs: more than one partition' -d testdev
 make_phone
@@ -302,7 +303,7 @@ changed() {  # changed WHAT PATTERN CHANGE
 }
 changed "turns writable" "efs: /dev/$efs is writable" "echo 0 > '$P/sys/class/block/$efs/ro'"
 changed "gets mounted" "persist: /dev/$(dev_of persist) is mounted" "echo '/dev/$(dev_of persist) /mnt ext4 ro 0 0' >> '$P/proc/mounts'"
-changed "moves" "efs: not found by PARTNAME" "sed -i 's/^PARTNAME=efs\$/PARTNAME=gone/' '$P/sys/class/block/$efs/uevent'"
+changed "moves" "efs: not found by PARTNAME" "sed -i 's/^PARTNAME=EFS\$/PARTNAME=GONE/' '$P/sys/class/block/$efs/uevent'"
 changed "grows" "efs changed size from 1536 to 2048 bytes" "echo 4 > '$P/sys/class/block/$efs/size'"
 mkdir "$t/changed-shrinks"
 changed "shrinks" "efs changed size from 1536 to 1024 bytes" "echo 2 > '$P/sys/class/block/$efs/size'"

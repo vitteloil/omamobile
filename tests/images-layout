@@ -479,6 +479,50 @@ cmp -s "$t/u/boot/ramdisk" "$K/initramfs.cpio.lz4" || fail "android-v0 layout: t
 vzero_sum=$(sha256sum < "$K/images/boot.img")
 om vzero images && [[ $(sha256sum < "$K/images/boot.img") == "$vzero_sum" ]] || fail "android-v0 images are deterministic"
 pass "android-v0 descriptor: one header-v0 boot.img (gzip kernel + DTB, initramfs, offsets, CMDLINE), deterministic"
+
+# samsung-v0: single-slot Samsung S-Boot images delegate to
+# device/$DEVICE/build-boot with the kernel Image, board DTB, initramfs,
+# output directory, uniLoader tree and mkbootimg directory.
+mkdir -p "$R/device/sv0probe" "$t/mk" "$t/uni" "$K/arch/arm64/boot/dts/exynos"
+printf '/dts-v1/;\n/ {\n\tcompatible = "samsung,sv0probe";\n\t#address-cells = <2>;\n\t#size-cells = <1>;\n};\n' \
+  | "$dtc" -q -I dts -O dtb -o "$K/arch/arm64/boot/dts/exynos/exynos8890-hero2lte.dtb" -
+cat > "$R/device/sv0probe/device.conf" <<'EOF2'
+CODENAME=sv0probe
+NAME="Samsung S-Boot probe"
+USB_PRODUCT="Samsung S-Boot probe"
+SOC=exynos8890
+COMPATIBLE="samsung,sv0probe"
+PACKAGE=omamobile-device-sv0probe
+BOOT_METHOD=samsung-v0
+DTB=exynos/exynos8890-hero2lte.dtb
+INITRAMFS_INIT=/initramfs/init
+PANEL_SIZE=1440x2560
+BOOT_IMAGES=boot
+UFS_RW="userdata"
+INITRAMFS_USB_RECOVERY=no
+INITRAMFS_ROOT_LABEL=omamobile-root
+USB_GADGET=rndis
+SIMPLEFB_TRIG_CON="0x13960070 0x10"
+EOF2
+cat > "$R/device/sv0probe/build-boot" <<'EOF2'
+#!/bin/bash
+set -euo pipefail
+printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$IMAGE" "$DTB" "$INITRAMFS" "$OUT" "$UNILOADER_DIR" "$MKBOOTIMG_DIR" > "$OUT/build-boot.args"
+printf 'fake uniLoader boot image\n' > "$OUT/boot.img"
+EOF2
+chmod +x "$R/device/sv0probe/build-boot"
+printf '#!/bin/sh\n' > "$t/mk/mkbootimg.py"
+UNILOADER_DIR="$t/uni" MKBOOTIMG_DIR="$t/mk" om sv0probe images \
+  || { cat "$t/log"; fail "images builds the samsung-v0 layout via build-boot"; }
+[[ $(built) == "boot.img " ]] || fail "samsung-v0 layout: boot.img only (got $(built))"
+[[ $(cat "$K/images/DEVICE") == sv0probe ]] || fail "samsung-v0 images records the device"
+[[ $(sed -n 1p "$K/images/build-boot.args") == "$K/arch/arm64/boot/Image" ]] || fail "samsung-v0 passes Image to build-boot"
+[[ $(sed -n 2p "$K/images/build-boot.args") == "$K/arch/arm64/boot/dts/exynos/exynos8890-hero2lte.dtb" ]] || fail "samsung-v0 passes the DTB to build-boot"
+[[ $(sed -n 3p "$K/images/build-boot.args") == "$K/initramfs.cpio.lz4" ]] || fail "samsung-v0 passes the initramfs to build-boot"
+[[ $(sed -n 4p "$K/images/build-boot.args") == "$K/images" ]] || fail "samsung-v0 passes the output directory to build-boot"
+[[ $(sed -n 5p "$K/images/build-boot.args") == "$t/uni" ]] || fail "samsung-v0 passes UNILOADER_DIR to build-boot"
+[[ $(sed -n 6p "$K/images/build-boot.args") == "$t/mk" ]] || fail "samsung-v0 passes MKBOOTIMG_DIR to build-boot"
+pass "samsung-v0 descriptor: images calls device build-boot with Image, DTB, initramfs and tool paths"
 cp "$R/device/eight/device.conf" "$t/eight.conf"
 sed -i 's/b1-foplp:0x9865:1:1:0/b1-foplp:0x9865:1:2:0/' "$R/device/eight/device.conf"
 if om eight images; then fail "images refuses a DTB whose /soc_compatible differs from SOC_COMPATIBLE"; fi

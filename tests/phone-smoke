@@ -213,6 +213,16 @@ fakeroot none $B5; rows
 has 'not ok|1|storage guard|writable outside the allowlist: ' && has ' boot_b ' || fail "no slot named: a writable boot image fails the guard row"
 pass "no slot named: the boot row skips and only userdata may be writable"
 
+# Samsung GPT names are uppercase; the guard compares the lowercased name.
+fakeroot none userdata
+for f in "$fr"/sys/class/block/sda*/uevent; do
+  sed -i 's/^PARTNAME=\([a-z_]*\)$/PARTNAME=\U\1/' "$f"
+done
+rows
+has 'ok|1|storage guard|13 partitions; only userdata writable' \
+  || fail "uppercase Samsung PARTNAMEs are matched case-insensitively"
+pass "uppercase Samsung PARTNAMEs are matched case-insensitively"
+
 fakeroot _b; mkdir -p "$fr/usr/share/omamobile"
 echo 'UFS_RW=""' > "$fr/usr/share/omamobile/device.conf"; rows
 has 'ok|1|storage guard|6 whole disks read-only; 13 partitions; no UFS writes allowed' || fail "a RAM-only descriptor allows no UFS writes"

@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Omamobile storage guard, continued in Arch. Make every whole UFS disk node
+# inaccessible and hide every named partition except USERDATA (the uppercase
+# Samsung GPT name on hero2lte) from desktop automounters.
+SUBSYSTEM=="block", KERNEL=="sd[a-f]", MODE="0000", ENV{UDISKS_IGNORE}="1"
+SUBSYSTEM=="block", KERNEL=="sd[a-f][0-9]*", ENV{ID_PART_ENTRY_NAME}!="USERDATA", ENV{UDISKS_IGNORE}="1"

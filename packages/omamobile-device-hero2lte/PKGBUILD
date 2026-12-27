@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT
+pkgname=omamobile-device-hero2lte
+pkgver=$(cat "${startdir:-.}/version")
+pkgrel=1
+pkgdesc="Omamobile support for the Samsung Galaxy S7 Edge (hero2lte): storage guard, USB networking and software-rendered session"
+arch=(aarch64)
+url="https://github.com/omamobile/omamobile"
+license=(MIT)
+depends=(bash systemd omamobile-keyring)
+provides=(omamobile-device)
+conflicts=(omamobile-device)
+backup=(etc/pacman.d/omamobile-mirrorlist)
+install=omamobile-device-hero2lte.install
+
+check() {
+  "$startdir/test/all"
+}
+
+package() {
+  "$startdir/install" "$pkgdir"
+}

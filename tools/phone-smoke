@@ -220,7 +220,7 @@ if ((ram_only)); then
 fi
 for s in "$sr"/sys/class/block/sd*; do
   [[ -r $s/partition && -r $s/uevent ]] || continue
-  name=$(sed -n 's/^PARTNAME=//p' "$s/uevent")
+  name=$(sed -n 's/^PARTNAME=//p' "$s/uevent" | tr 'A-Z' 'a-z')
   [[ -n $name ]] || continue
   total=$((total + 1))
   if ((ram_only)); then
@@ -251,7 +251,7 @@ if [[ -n $slot_from ]]; then
 fi
 
 rootdev=$(findmnt -no SOURCE / 2>/dev/null)
-rootpart=$(sed -n 's/^PARTNAME=//p' "/sys/class/block/${rootdev#/dev/}/uevent" 2>/dev/null)
+rootpart=$(sed -n 's/^PARTNAME=//p' "/sys/class/block/${rootdev#/dev/}/uevent" 2>/dev/null | tr 'A-Z' 'a-z')
 rootfs=$(findmnt -no FSTYPE / 2>/dev/null)
 if [[ $rootpart == userdata ]]; then
   check ok 1 "root" "$(findmnt -no FSTYPE /) on userdata, $(df -h --output=avail / | tail -1 | tr -d ' ') free"

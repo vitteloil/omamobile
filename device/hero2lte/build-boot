@@ -1,0 +1,73 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Pack a Samsung S-Boot Android header-v0 BOOT image for hero2lte.
+#
+# S-Boot loads header-v0 images from BOOT; it cannot boot a mainline arm64
+# Image directly. This script embeds the kernel Image, board DTB and shared
+# initramfs into a private copy of uniLoader built with upstream
+# herolte_defconfig, then wraps the flat uniLoader binary in an empty-ramdisk
+# header-v0 image. The command line lives in the DTB's /chosen/bootargs;
+# uniLoader only patches linux,initrd-start/end in that DTB.
+#
+# Inputs (environment):
+#   IMAGE          $KERNEL_OUT/arch/arm64/boot/Image
+#   DTB            $KERNEL_OUT/arch/arm64/boot/dts/$DEV_DTB
+#   INITRAMFS      $KERNEL_OUT/initramfs.cpio.lz4
+#   OUT            output directory ($KERNEL_OUT/images)
+#   UNILOADER_DIR  pinned uniLoader checkout
+#   MKBOOTIMG_DIR  directory containing mkbootimg.py
+set -euo pipefail
+
+: "${IMAGE:?IMAGE is required}"
+: "${DTB:?DTB is required}"
+: "${INITRAMFS:?INITRAMFS is required}"
+: "${OUT:?OUT is required}"
+: "${UNILOADER_DIR:?UNILOADER_DIR is required}"
+: "${MKBOOTIMG_DIR:?MKBOOTIMG_DIR is required}"
+
+[[ -f $IMAGE ]] || { echo "missing kernel Image: $IMAGE" >&2; exit 1; }
+[[ -f $DTB ]] || { echo "missing DTB: $DTB" >&2; exit 1; }
+[[ -f $INITRAMFS ]] || { echo "missing initramfs: $INITRAMFS" >&2; exit 1; }
+[[ -d $UNILOADER_DIR && -f $UNILOADER_DIR/Makefile ]] ||
+  { echo "no uniLoader tree at $UNILOADER_DIR" >&2; exit 1; }
+[[ -f $MKBOOTIMG_DIR/mkbootimg.py ]] ||
+  { echo "no mkbootimg.py in $MKBOOTIMG_DIR" >&2; exit 1; }
+command -v aarch64-linux-gnu-gcc >/dev/null ||
+  { echo "aarch64-linux-gnu-gcc not found" >&2; exit 1; }
+command -v make >/dev/null || { echo "make not found" >&2; exit 1; }
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/hero2lte-boot.XXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+
+cp -a "$UNILOADER_DIR" "$tmp/uniLoader"
+uni=$tmp/uniLoader
+mkdir -p "$uni/blob"
+cp -- "$IMAGE" "$uni/blob/Image"
+cp -- "$DTB" "$uni/blob/dtb"
+cp -- "$INITRAMFS" "$uni/blob/ramdisk"
+
+make -C "$uni" ARCH=aarch64 CROSS_COMPILE=aarch64-linux-gnu- herolte_defconfig >/dev/null
+make -C "$uni" ARCH=aarch64 CROSS_COMPILE=aarch64-linux-gnu- -j"${JOBS:-$(nproc)}" >/dev/null
+[[ -f $uni/uniLoader ]] || { echo "uniLoader build produced no uniLoader binary" >&2; exit 1; }
+
+mkdir -p "$OUT"
+empty_ramdisk=$tmp/ramdisk.empty
+: > "$empty_ramdisk"
+python3 "$MKBOOTIMG_DIR/mkbootimg.py" --header_version 0 \
+  --kernel "$uni/uniLoader" \
+  --ramdisk "$empty_ramdisk" \
+  --pagesize 2048 \
+  --base 0x10000000 \
+  --kernel_offset 0x00008000 \
+  --ramdisk_offset 0x01000000 \
+  --tags_offset 0x00000100 \
+  --cmdline "" \
+  --output "$OUT/boot.img"
+
+size=$(stat -c %s "$OUT/boot.img")
+if ((size > 41943040)); then
+  echo "boot.img is $size bytes, larger than the 40 MiB BOOT partition" >&2
+  exit 1
+fi
+echo "boot.img: $size bytes (kernel uniLoader $(stat -c %s "$uni/uniLoader") bytes)"
+sha256sum "$OUT/boot.img"

@@ -169,7 +169,7 @@ ufs_rw_load() {
 }
 ufs_rw_load
 mkdir -p /run/ufs-ro
-ufs_partname() { sed -n 's/^PARTNAME=//p' "$1/uevent" 2>/dev/null; }
+ufs_partname() { sed -n 's/^PARTNAME=//p' "$1/uevent" 2>/dev/null | tr 'A-Z' 'a-z'; }
 ufs_ro_pass() {
   local s ro name part disk
   for s in /sys/block/sd* /sys/block/sd*/sd*; do
@@ -325,17 +325,48 @@ usb_product() {
   echo "${product:-Omamobile}"
 }
 
-# USB gadget: CDC NCM network + ACM serial console
+# USB gadget: CDC NCM (or RNDIS for Windows hosts) network + ACM serial console
 g=/sys/kernel/config/usb_gadget/g1
+usb_net=ncm.usb0
+usb_net_name="NCM + ACM"
+usb_id_product=0x0104
+if [ -f /etc/omamobile-usb-rndis ]; then
+  usb_net=rndis.usb0
+  usb_net_name="RNDIS + ACM"
+  # A distinct product ID keeps Windows from reusing a cached NCM/CDC
+  # configuration for the same VID:PID while the gadget shape changes.
+  usb_id_product=0x0107
+fi
 mkdir -p $g/strings/0x409 $g/configs/c.1/strings/0x409
 echo 0x1d6b > $g/idVendor          # Linux Foundation
-echo 0x0104 > $g/idProduct         # Multifunction composite gadget
+echo "$usb_id_product" > $g/idProduct
+if [ "$usb_net" = rndis.usb0 ]; then
+  # Composite device identity so Windows accepts RNDIS + ACM together.
+  echo 0xef > $g/bDeviceClass
+  echo 0x02 > $g/bDeviceSubClass
+  echo 0x01 > $g/bDeviceProtocol
+fi
 echo "Omamobile" > $g/strings/0x409/manufacturer
 usb_product > $g/strings/0x409/product
 echo "omamobile" > $g/strings/0x409/serialnumber
-echo "NCM + ACM" > $g/configs/c.1/strings/0x409/configuration
-mkdir -p $g/functions/ncm.usb0 $g/functions/acm.GS0
-ln -s $g/functions/ncm.usb0 $g/configs/c.1/
+echo "$usb_net_name" > $g/configs/c.1/strings/0x409/configuration
+mkdir -p $g/functions/$usb_net $g/functions/acm.GS0
+if [ "$usb_net" = rndis.usb0 ]; then
+  # Windows identifies the RNDIS adapter by the host MAC reported through
+  # OID_802_3_CURRENT_ADDRESS; random per-boot MACs make it fail/start-reset
+  # against the cached device instance. Use stable locally-administered MACs.
+  echo 02:1d:6b:01:04:01 > $g/functions/rndis.usb0/dev_addr
+  echo 02:1d:6b:01:04:02 > $g/functions/rndis.usb0/host_addr
+  # f_rndis defaults to CDC-ECM class 02/06/00, which Windows has no
+  # driver for; its in-box RNDIS INF matches EF/04/01. These setters
+  # parse two bare hex digits, so no 0x prefix. Windows binds through the
+  # IAD function class (USB\Class_EF&SubClass_04&Prot_01), so the gadget
+  # does not advertise an MS OS descriptor.
+  echo ef > $g/functions/rndis.usb0/class
+  echo 04 > $g/functions/rndis.usb0/subclass
+  echo 01 > $g/functions/rndis.usb0/protocol
+fi
+ln -s $g/functions/$usb_net $g/configs/c.1/
 ln -s $g/functions/acm.GS0 $g/configs/c.1/
 
 udc=""
@@ -345,6 +376,12 @@ for i in $(seq 1 30); do
   sleep 1
 done
 if [ -n "$udc" ]; then
+  if [ "$usb_net" = rndis.usb0 ]; then
+    # Bring-up test: let the USB PHY/controller and host settle before
+    # enumeration starts, to rule out boot-time power-clock races.
+    say "USB: delaying RNDIS enumeration 8 s"
+    sleep 8
+  fi
   echo "$udc" > $g/UDC && say "USB gadget up on $udc"
 else
   say "no USB device controller found"
@@ -397,7 +434,19 @@ ip addr add 172.16.42.1/24 dev usb0 && ip link set usb0 up
 # ssh with the developer's key, and a root shell on the USB serial port
 mkdir -p /etc/dropbear
 dropbear -R -E -p 22 2>/dev/null && say "ssh: root@172.16.42.1"
-( while true; do setsid getty -n -l /bin/sh 115200 ttyGS0 vt100; sleep 1; done ) &
+# Direct interactive shell on the gadget serial port. setsid -c makes
+# ttyGS0 the shell's controlling terminal; getty was silent on hero2lte.
+if [ -c /dev/ttyGS0 ]; then
+  say "serial: ttyGS0 present, starting shell"
+else
+  say "serial: ttyGS0 missing"
+fi
+( while true; do
+    if [ -c /dev/ttyGS0 ]; then
+      setsid -c sh -i </dev/ttyGS0 >/dev/ttyGS0 2>&1
+    fi
+    sleep 1
+  done ) &
 
 # Bring-up diagnostics on screen when the cmdline has omamobile.debug: USB log
 # lines, whether interrupts arrive, and what the bootloader passed in.
@@ -556,7 +605,7 @@ boot_arch() {
   grep -q omamobile.initramfs /proc/cmdline && return 1
   local dev="" s info label check
   for s in /sys/block/sda/sda*; do
-    grep -qx PARTNAME=userdata "$s/uevent" 2>/dev/null && dev=/dev/${s##*/}
+    [ "$(ufs_partname "$s")" = userdata ] && dev=/dev/${s##*/}
   done
   [ -n "$dev" ] || { say "arch: no userdata partition"; return 1; }
   [ "$(cat /sys/block/sda/${dev#/dev/}/ro)" = 0 ] || { say "arch: userdata is read-only"; return 1; }
@@ -618,7 +667,7 @@ boot_arch() {
     sync
   fi
   say "arch: switching to Arch Linux on $dev"
-  # Stop the initramfs helpers (dropbear, getty, guards); the kernel keeps
+  # Stop the initramfs helpers (dropbear, serial shell, guards); the kernel keeps
   # the USB gadget and the partition read-only flags across the switch
   # systemd takes over the hardware watchdog here if the new root enables it.
   kill -9 -1 2>/dev/null

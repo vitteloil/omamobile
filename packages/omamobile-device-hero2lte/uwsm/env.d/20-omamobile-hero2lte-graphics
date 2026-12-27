@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+# Force software rendering until a Mali/Panfrost userspace driver is available.
+# Do NOT set MESA_LOADER_DRIVER_OVERRIDE: Mesa picks llvmpipe for simpledrm.
+export LIBGL_ALWAYS_SOFTWARE=1
+export GALLIUM_DRIVER=llvmpipe
+export QT_QUICK_BACKEND=software
+unset QSG_RHI_BACKEND
+# Leave half of the eight A53 cores to applications.
+export LP_NUM_THREADS=4
+# No screen reader on the phone: skip the AT-SPI bridge in GTK/Chromium.
+export NO_AT_BRIDGE=1

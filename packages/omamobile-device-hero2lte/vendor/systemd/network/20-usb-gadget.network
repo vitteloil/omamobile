@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+# Keep the USB gadget link to the host configured by systemd-networkd.
+# Do not advertise a default gateway or DNS server on usb0.
+[Match]
+Name=usb0
+
+[Network]
+Address=172.16.42.1/24
+ConfigureWithoutCarrier=yes
+IgnoreCarrierLoss=yes
+KeepConfiguration=yes

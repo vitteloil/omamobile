@@ -134,8 +134,8 @@ load_device() {
     fi
   done < "$file"
   case $DEV_BOOT_METHOD in
-    android-v4|android-v0|qcom-abl|ram-only) ;;
-    *) die "$file: unsupported BOOT_METHOD=$DEV_BOOT_METHOD; this command supports android-v4, android-v0, qcom-abl and ram-only" ;;
+    android-v4|android-v0|qcom-abl|samsung-v0|ram-only) ;;
+    *) die "$file: unsupported BOOT_METHOD=$DEV_BOOT_METHOD; this command supports android-v4, android-v0, samsung-v0, qcom-abl and ram-only" ;;
   esac
   [[ $DEV_CODENAME == "$DEVICE" ]] || die "$file: CODENAME=$DEV_CODENAME, expected $DEVICE"
   if [[ $DEV_BOOT_METHOD == ram-only ]]; then
@@ -164,7 +164,25 @@ load_device() {
     die "$file: UFS_RW_LUNS may hold only disk names sdb to sdz separated by spaces"
   fi
 
-  if [[ $DEV_BOOT_METHOD == android-v0 ]]; then
+  if [[ $DEV_BOOT_METHOD == samsung-v0 ]]; then
+    # Single-slot Samsung S-Boot (Exynos 8890, hero2lte): S-Boot loads an
+    # Android header-v0 BOOT image built from uniLoader. Only BOOT and
+    # userdata are ever written, by the documented manual Heimdall runbook;
+    # generic flash/push/installer remain refused pending CONTRIBUTING.md §3.1.
+    for key in CODENAME SOC DTB COMPATIBLE PACKAGE INITRAMFS_INIT PANEL_SIZE BOOT_IMAGES UFS_RW; do
+      p="DEV_$key"
+      [[ -n ${!p:-} ]] || die "$file: $key is missing"
+    done
+    [[ $DEV_BOOT_IMAGES == boot ]] || die "$file: samsung-v0 BOOT_IMAGES may hold only boot"
+    [[ $DEV_UFS_RW == userdata ]] || die "$file: samsung-v0 UFS_RW may hold only userdata"
+    [[ ${DEV_INITRAMFS_USB_RECOVERY:-} == no ]] || die "$file: samsung-v0 requires INITRAMFS_USB_RECOVERY=no"
+    case ${DEV_USB_GADGET:-ncm} in
+      ncm|rndis) ;;
+      *) die "$file: USB_GADGET must be ncm or rndis" ;;
+    esac
+    [[ ${DEV_INITRAMFS_ROOT_LABEL:-omamobile-root} == omamobile-root ]] ||
+      die "$file: INITRAMFS_ROOT_LABEL must be omamobile-root or absent"
+  elif [[ $DEV_BOOT_METHOD == android-v0 ]]; then
     # One header-v0 boot.img: a gzip kernel with the board DTB appended, the
     # shared initramfs and CMDLINE, at the load offsets the descriptor gives
     # (enchilada). No dtbo, no vendor_boot, no device package needed yet:
@@ -571,7 +589,7 @@ initramfs_config() {
   local etc=${1:-} rw
   # Every board-specific step in the init checks the board against COMPATIBLE
   local board_step=""
-  [[ -n ${DEV_SIMPLEFB_TRIG_CON:-}${DEV_BRINGUP_PROBE:-}${DEV_INITRAMFS_MODULES:-}${DEV_USB_SWITCH:-} ]] && board_step=1
+  [[ -n ${DEV_SIMPLEFB_TRIG_CON:-}${DEV_BRINGUP_PROBE:-}${DEV_INITRAMFS_MODULES:-}${DEV_USB_SWITCH:-} || $DEV_BOOT_METHOD == samsung-v0 ]] && board_step=1
   if [[ -n $board_step ]]; then
     [[ -n ${DEV_COMPATIBLE:-} ]] || die "COMPATIBLE is missing"
   fi
@@ -610,6 +628,10 @@ initramfs_config() {
     [[ $DEV_INITRAMFS_USB_RECOVERY == yes || $DEV_INITRAMFS_USB_RECOVERY == no ]] ||
       die "INITRAMFS_USB_RECOVERY must be yes, no or absent"
   fi
+  if [[ -n ${DEV_USB_GADGET+x} ]]; then
+    [[ $DEV_USB_GADGET == ncm || $DEV_USB_GADGET == rndis ]] ||
+      die "USB_GADGET must be ncm or rndis"
+  fi
   # load_device has checked UFS_RW (names, slot B boot images, userdata);
   # pack it as one line with single spaces, the form the init accepts
   read -ra rw <<<"$DEV_UFS_RW"
@@ -633,6 +655,9 @@ initramfs_config() {
   fi
   if [[ -n ${DEV_INITRAMFS_USB_RECOVERY:-} ]]; then
     printf '%s\n' "$DEV_INITRAMFS_USB_RECOVERY" > "$etc/omamobile-usb-recovery"
+  fi
+  if [[ ${DEV_USB_GADGET:-ncm} == rndis ]]; then
+    : > "$etc/omamobile-usb-rndis"
   fi
 
   # This device's simplefb triggers, and nothing else's. The init writes
@@ -1015,6 +1040,24 @@ cmd_images() {
     dtb="$img/$DEV_CODENAME-overlaid.dtb"
   fi
 
+  if [[ $DEV_BOOT_METHOD == samsung-v0 ]]; then
+    # Samsung S-Boot wants an Android header-v0 BOOT image. uniLoader is the
+    # chainloader: this device's build-boot embeds Image, DTB and initramfs
+    # into it and packs the result.
+    local builder="$ROOT/device/$DEVICE/build-boot" uni="${UNILOADER_DIR:-$KERNEL_BASE/uniLoader}"
+    [[ -x $builder ]] || die "no executable device/$DEVICE/build-boot"
+    [[ -d $uni ]] || die "no uniLoader tree at $uni (set UNILOADER_DIR or clone uniLoader there)"
+    say "Boot image (Samsung S-Boot header v0 via uniLoader): $DEV_DTB"
+    IMAGE="$boot/Image" DTB="$dtb" INITRAMFS="$KERNEL_OUT/initramfs.cpio.lz4" OUT="$img" \
+    UNILOADER_DIR="$uni" MKBOOTIMG_DIR="$tools" \
+      "$builder" || die "device/$DEVICE/build-boot failed"
+    [[ -f "$img/boot.img" ]] || die "device/$DEVICE/build-boot produced no $img/boot.img"
+    printf '%s\n' "$DEV_CODENAME" > "$img/DEVICE"
+    ls -lh "$img"/*.img
+    sha256sum "$img/boot.img"
+    return 0
+  fi
+
   if [[ $DEV_BOOT_METHOD == android-v0 ]]; then
     # This ABL gunzips the kernel and takes the DTB appended to it; the
     # ramdisk is the shared initramfs. gzip -n keeps no name or time, so
@@ -1261,6 +1304,9 @@ kexec_installed_preflight() {
 
 cmd_kexec() {
   local boot="$KERNEL_OUT/arch/arm64/boot" stage="$KERNEL_OUT/initramfs" ssh="$ROOT/tools/phone-ssh"
+  load_device
+  [[ $DEV_BOOT_METHOD != samsung-v0 ]] ||
+    die "kexec refuses BOOT_METHOD=samsung-v0 (single-slot Samsung S-Boot: use the manual Heimdall runbook in device/$DEVICE/PORT-PLAN.md)"
   [[ -f "$boot/Image" && -f "$KERNEL_OUT/initramfs.cpio.lz4" ]] || die "build the kernel and initramfs first"
   "$ssh" true || die "phone not reachable at 172.16.42.1"
 
@@ -1347,6 +1393,8 @@ fastboot_serial() {
 cmd_fastboot() {
   local ssh="$ROOT/tools/phone-ssh" i
   load_device
+  [[ $DEV_BOOT_METHOD != samsung-v0 ]] ||
+    die "fastboot refuses BOOT_METHOD=samsung-v0 (no fastboot on Samsung S-Boot; use Download Mode and the manual Heimdall runbook in device/$DEVICE/PORT-PLAN.md)"
   # Qualcomm ABL panic path is uncharacterized on dodge (sysrq-c fallthrough
   # when reboot-to bootloader is ignored). Refuse before any phone I/O; use
   # the buttons instead (see device/$DEVICE/BRINGUP-M1.md).
@@ -1394,6 +1442,8 @@ cmd_flash() {
   (($# <= 1)) || die "usage: omamobile flash [--from-slot-a]"
   load_device
   [[ $DEV_BOOT_METHOD != ram-only ]] || die "flash refuses BOOT_METHOD=ram-only (no persistent install path)"
+  [[ $DEV_BOOT_METHOD != samsung-v0 ]] ||
+    die "flash refuses BOOT_METHOD=samsung-v0 (single-slot Samsung S-Boot: use the manual Heimdall runbook in device/$DEVICE/PORT-PLAN.md; generic flash/push/installer refused pending CONTRIBUTING.md §3.1)"
   # Qualcomm ABL keeps slot flags in the GPT. A fastboot set_active can clear
   # successful and refill retries; the bit-54 mark has no §3.1 entry yet.
   # Refuse here; day-2 updates use push once that path is viable, and the
@@ -1460,6 +1510,8 @@ cmd_push() {
   local img="$KERNEL_OUT/images" ssh="$ROOT/tools/phone-ssh" p dev want got rel
   load_device
   [[ $DEV_BOOT_METHOD != ram-only ]] || die "push refuses BOOT_METHOD=ram-only (no persistent install path)"
+  [[ $DEV_BOOT_METHOD != samsung-v0 ]] ||
+    die "push refuses BOOT_METHOD=samsung-v0 (single-slot Samsung S-Boot: use the manual Heimdall runbook in device/$DEVICE/PORT-PLAN.md; generic flash/push/installer refused pending CONTRIBUTING.md §3.1)"
   # Same class of refusal as flash: boot_b is on sde here, and there is no
   # in-tree day-2 rewrite path for qcom-abl yet. Refuse before any phone I/O
   # (modules-push would otherwise rewrite the running root's modules).

@@ -1,0 +1,42 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+destination=${1:?Usage: ./install DESTDIR}
+[[ $destination == /* && $destination != "/" ]] || { echo "Use an absolute staging directory" >&2; exit 1; }
+
+install -Dm644 vendor/udev/rules.d/10-omamobile-storage.rules \
+  "$destination/usr/lib/udev/rules.d/10-omamobile-storage.rules"
+install -Dm644 vendor/systemd/network/20-usb-gadget.network \
+  "$destination/usr/lib/systemd/network/20-usb-gadget.network"
+install -Dm644 vendor/NetworkManager/conf.d/10-omamobile-usb.conf \
+  "$destination/usr/lib/NetworkManager/conf.d/10-omamobile-usb.conf"
+install -Dm644 vendor/systemd/logind.conf.d/10-omamobile-power-key.conf \
+  "$destination/usr/lib/systemd/logind.conf.d/10-omamobile-power-key.conf"
+install -Dm644 vendor/systemd/sleep.conf.d/10-omamobile.conf \
+  "$destination/usr/lib/systemd/sleep.conf.d/10-omamobile.conf"
+install -Dm644 uwsm/env.d/20-omamobile-hero2lte-graphics \
+  "$destination/usr/share/uwsm/env.d/20-omamobile-hero2lte-graphics"
+install -Dm644 hypr/device.lua "$destination/usr/share/omamobile/hypr/device.lua"
+install -Dm644 device.conf "$destination/usr/share/omamobile/device.conf"
+install -Dm644 etc/omamobile-mirrorlist "$destination/etc/pacman.d/omamobile-mirrorlist"
+install -Dm644 LICENSE "$destination/usr/share/licenses/omamobile-device-hero2lte/LICENSE"
+install -Dm644 version "$destination/usr/share/omamobile/device-hero2lte/version"
+
+# console=tty0 is active, so systemd-firstboot opens a tty and blocks
+# Before=sysinit.target waiting for interactive input ahead of sshd.
+# The other masked units are for A/B slots, the Pixel modem bridge and NFC,
+# none of which exist on hero2lte.
+install -d "$destination/etc/systemd/system"
+for unit in systemd-firstboot.service omamobile-boot-success.service \
+            omamobile-mmd.service neard.service omamobile-nfc-open.service; do
+  ln -sfn /dev/null "$destination/etc/systemd/system/$unit"
+done
+
+# Immediate sshd and networkd startup after switch_root, before firstboot
+# finishes, while still leaving the rootfs build's own enablement intact.
+install -d "$destination/usr/lib/systemd/system/multi-user.target.wants"
+ln -sfn ../sshd.service \
+  "$destination/usr/lib/systemd/system/multi-user.target.wants/sshd.service"
+ln -sfn ../systemd-networkd.service \
+  "$destination/usr/lib/systemd/system/multi-user.target.wants/systemd-networkd.service"

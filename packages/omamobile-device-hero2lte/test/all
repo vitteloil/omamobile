@@ -1,0 +1,37 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+./install "$tmp/root"
+[[ -f $tmp/root/usr/lib/udev/rules.d/10-omamobile-storage.rules ]]
+[[ -f $tmp/root/usr/lib/systemd/network/20-usb-gadget.network ]]
+[[ -f $tmp/root/usr/lib/NetworkManager/conf.d/10-omamobile-usb.conf ]]
+[[ -f $tmp/root/usr/lib/systemd/logind.conf.d/10-omamobile-power-key.conf ]]
+[[ -f $tmp/root/usr/lib/systemd/sleep.conf.d/10-omamobile.conf ]]
+[[ -f $tmp/root/usr/share/uwsm/env.d/20-omamobile-hero2lte-graphics ]]
+[[ -f $tmp/root/usr/share/omamobile/hypr/device.lua ]]
+[[ -f $tmp/root/usr/share/omamobile/device.conf ]]
+[[ -f $tmp/root/etc/pacman.d/omamobile-mirrorlist ]]
+[[ -f $tmp/root/usr/share/licenses/omamobile-device-hero2lte/LICENSE ]]
+[[ -f $tmp/root/usr/share/omamobile/device-hero2lte/version ]]
+grep -q 'KeepConfiguration=yes' "$tmp/root/usr/lib/systemd/network/20-usb-gadget.network"
+grep -q 'unmanaged-devices=interface-name:usb0' "$tmp/root/usr/lib/NetworkManager/conf.d/10-omamobile-usb.conf"
+grep -q 'LIBGL_ALWAYS_SOFTWARE=1' "$tmp/root/usr/share/uwsm/env.d/20-omamobile-hero2lte-graphics"
+grep -q 'scale = 3' "$tmp/root/usr/share/omamobile/hypr/device.lua"
+for unit in systemd-firstboot.service omamobile-boot-success.service \
+            omamobile-mmd.service neard.service omamobile-nfc-open.service; do
+  [[ -L $tmp/root/etc/systemd/system/$unit ]] || { echo "not ok - missing mask $unit" >&2; exit 1; }
+  [[ $(readlink "$tmp/root/etc/systemd/system/$unit") == /dev/null ]] || { echo "not ok - $unit is not masked to /dev/null" >&2; exit 1; }
+done
+[[ -L $tmp/root/usr/lib/systemd/system/multi-user.target.wants/sshd.service ]]
+[[ -L $tmp/root/usr/lib/systemd/system/multi-user.target.wants/systemd-networkd.service ]]
+srule="$tmp/root/usr/lib/udev/rules.d/10-omamobile-storage.rules"
+grep -q 'KERNEL=="sd\[a-f\]".*MODE="0000".*UDISKS_IGNORE' "$srule"
+grep -q 'ID_PART_ENTRY_NAME}!="USERDATA".*UDISKS_IGNORE' "$srule"
+if [[ -f ../../device/hero2lte/device.conf ]]; then
+  cmp -s device.conf ../../device/hero2lte/device.conf || { echo "not ok - device.conf drifted from descriptor" >&2; exit 1; }
+fi
+grep -q '^PACKAGE=omamobile-device-hero2lte$' "$tmp/root/usr/share/omamobile/device.conf"
+echo "ok - omamobile-device-hero2lte package staging"

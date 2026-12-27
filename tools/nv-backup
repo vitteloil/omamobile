@@ -204,7 +204,11 @@ probe() {
   phone "c=\$(tr '\\0' '\\n' < $R/proc/device-tree/compatible 2>/dev/null | sed -n 1p)
 echo \"compatible \${c:-none}\"
 for p in ${parts[*]}; do
-  m=\$(grep -lx \"PARTNAME=\$p\" $R/sys/class/block/*/uevent 2>/dev/null)
+  m=\$(for f in $R/sys/class/block/*/uevent; do
+    [ -r \"\$f\" ] || continue
+    n=\$(sed -n 's/^PARTNAME=//p' \"\$f\" | tr 'A-Z' 'a-z')
+    [ \"\$n\" = \"\$p\" ] && echo \"\$f\"
+  done)
   k=\$(printf '%s\\n' \"\$m\" | grep -c /)
   if [ \"\$k\" = 0 ]; then echo \"\$p none - - - -\"; continue; fi
   if [ \"\$k\" != 1 ]; then echo \"\$p many - - - -\"; continue; fi
