@@ -209,6 +209,7 @@ Each entry gives the gotcha, then the reason or the fix. Details are in the link
 - **The MAX77759 opens the USB2 data switch on unplug, and nothing closes it until a Type-C driver owns the chip:** the phone stays off the bus after a replug. `omamobile-usb-rescue` closes it while VBUS is valid. Tegu's MAX77779 does the same (`USBSW_CTRL` 0x09 to 0x00 on unplug, reported on kernel #40), so expect it on every Tensor phone until its Type-C driver lands. Tests that need the cable out (`power-ab`) must run detached and must not assume USB comes back. [USB-C-PLAN](device/cheetah/USB-C-PLAN.md)
 - **USB doesn't come back after `kexec`.**
 - **PID 1 must never exit:** a missing busybox applet once made init exit, and the resulting panic looked like a USB fault because of `console=null`.
+- **hero2lte (Samsung Galaxy S7 Edge, Exynos 8890) working USB RNDIS + SSH baseline (2026-12-27):** kernel branch `omamobile-hero2lte` at commit `8511b1f09f634dbb3b57a514aeb9f153451b1dd6` (`arm64: dts: exynos8890: add HSI2C15 and DWC3 TX FIFO resize`), with the corresponding boot image `b2c8bf23383a735b83f62e0c3ec41fc347f11ab9e631cdb2a7626378afc92e35` (saved outside the repo as `~/omamobile-flash/boot-good-b2c8bf23.img`). RNDIS + ACM enumerated and SSH on `172.16.42.1` worked after flashing that image via TWRP and rebooting. The S2MPS16 regulator work on top of it keeps RNDIS and SSH too: boot image `6f2fbda0f93568156f38b3ed22d81d3ff1bf47ca44c6ebf0846989d0e7d8fe59`, read back from the phone's `BOOT` while it was running, with the touchscreen node disabled.
 
 ### Userspace
 
