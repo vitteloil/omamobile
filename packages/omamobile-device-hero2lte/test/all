@@ -62,7 +62,8 @@ done
 grep -q 'ATTRS{name}=="max77854-haptic".*FEEDBACKD_TYPE}="vibra"' "$tmp/root/usr/lib/udev/rules.d/72-omamobile-feedbackd.rules"
 grep -q 'scale = 3' "$tmp/root/usr/share/omamobile/hypr/device.lua"
 for unit in systemd-firstboot.service omamobile-boot-success.service \
-            omamobile-mmd.service neard.service omamobile-nfc-open.service; do
+            omamobile-mmd.service neard.service omamobile-nfc-open.service \
+            systemd-backlight@leds:abov-touchkey::kbd_backlight.service; do
   [[ -L $tmp/root/etc/systemd/system/$unit ]] || { echo "not ok - missing mask $unit" >&2; exit 1; }
   [[ $(readlink "$tmp/root/etc/systemd/system/$unit") == /dev/null ]] || { echo "not ok - $unit is not masked to /dev/null" >&2; exit 1; }
 done

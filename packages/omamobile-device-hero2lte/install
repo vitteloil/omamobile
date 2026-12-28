@@ -65,7 +65,8 @@ install -Dm644 version "$destination/usr/share/omamobile/device-hero2lte/version
 # none of which exist on hero2lte.
 install -d "$destination/etc/systemd/system"
 for unit in systemd-firstboot.service omamobile-boot-success.service \
-            omamobile-mmd.service neard.service omamobile-nfc-open.service; do
+            omamobile-mmd.service neard.service 'systemd-backlight@leds:abov-touchkey::kbd_backlight.service' \
+            omamobile-nfc-open.service; do
   ln -sfn /dev/null "$destination/etc/systemd/system/$unit"
 done
 
