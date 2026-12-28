@@ -37,6 +37,11 @@ grep -q "debugfs -R 'cat /bluetooth/bt_addr'" "$tmp/root/usr/bin/omamobile-bt-ad
 grep -q 'ENV{DEVTYPE}=="host", DRIVERS=="hci_uart_bcm"' "$tmp/root/usr/lib/udev/rules.d/80-omamobile-bt-addr.rules"
 [[ -f $tmp/root/usr/lib/systemd/system/omamobile-bt-addr@.service ]]
 [[ $(grep -cxE "madera-spi|pinctrl-madera|irq-madera" "$tmp/root/usr/lib/modules-load.d/omamobile-hero2lte-sound.conf") == 3 ]]
+ucm=$tmp/root/usr/share/alsa/ucm2
+[[ -f $ucm/$(sed -n 's/.*File "\/\(.*\)"/\1/p' "$ucm/conf.d/Galaxy_S7/Galaxy_S7.conf") ]]
+# No speaker protection: 0 dB is 7
+speaker=$(sed -n "s/.*'Speaker Volume' \([0-9]*\)\".*/\1/p" "$ucm/Samsung/hero2lte/HiFi.conf")
+[[ -n $speaker && $speaker -le 7 ]]
 grep -q 'KeepConfiguration=yes' "$tmp/root/usr/lib/systemd/network/20-usb-gadget.network"
 grep -q 'unmanaged-devices=interface-name:usb0' "$tmp/root/usr/lib/NetworkManager/conf.d/10-omamobile-usb.conf"
 grep -q 'LIBGL_ALWAYS_SOFTWARE=1' "$tmp/root/usr/share/uwsm/env.d/20-omamobile-hero2lte-graphics"
