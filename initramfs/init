@@ -499,7 +499,7 @@ say "ready"
 # hero2lte the link sometimes dies while the controller still says
 # "configured", so judge it by traffic: received packets, or an ARP answer
 # from the host. A dead link is unbound and bound again, which the host sees
-# as a replug; every third try also re-probes the controller and its PHY. The
+# as a replug; every other try also re-probes the controller and its PHY. The
 # dwc3 trace of each failure is kept in /run/usb-trace.N and its tail in
 # pmsg, which survives a warm reset (/sys/fs/pstore). Ends at switch_root.
 usb_watch_start() {
@@ -525,7 +525,7 @@ usb_watch_rebind() {
   fi
   echo "" > $g/UDC
   sleep 2
-  if [ $((try % 3)) = 0 ]; then
+  if [ $((try % 2)) = 0 ]; then
     dev=$(ls $drv 2>/dev/null | grep 'usb@' | head -1)
     if [ -n "$dev" ]; then
       say "USB watch: re-probing $dev"
@@ -537,7 +537,7 @@ usb_watch_rebind() {
   [ -n "$udc" ] && echo "$udc" > $g/UDC
 }
 usb_watch() {
-  local state prev="" rx last=0 alive seen=0 arp=0 quiet=0 tries=0 limit=20
+  local state prev="" rx last=0 alive seen=0 arp=0 quiet=0 tries=0 limit=12
   usb_watch_start
   while sleep 4; do
     alive=0
@@ -551,7 +551,7 @@ usb_watch() {
     last=$(cat /sys/class/net/usb0/statistics/rx_packets 2>/dev/null); last=${last:-0}
     if [ $alive = 1 ]; then
       [ $tries = 0 ] || say "USB watch: link back after $tries rebinds"
-      quiet=0; tries=0; limit=20
+      quiet=0; tries=0; limit=12
       continue
     fi
     # A host that talked but never answers ARP (other address) may just be idle
