@@ -1,0 +1,35 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Bring-up: put this kernel build's modules, the phone owner's Wi-Fi firmware
+# and the files under root/ into a copy of an Arch root image.
+#
+#   KERNEL_OUT=... WIFI_FIRMWARE=DIR device/hero2lte/bringup/update-root IN.img OUT.img
+#
+# WIFI_FIRMWARE holds brcm/, as under /usr/lib/firmware. That firmware is not
+# ours to publish, so neither is OUT.img. Needs docker, for the loop mount.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+in=$(realpath "${1:?input image}"); out=$(realpath -m "${2:?output image}")
+[[ $in != "$out" && ! -e $out ]] || { echo "$out must be a new file" >&2; exit 1; }
+rel=$(cat "$KERNEL_OUT/include/config/kernel.release")
+mods=$KERNEL_OUT/modules-staging/lib/modules/$rel
+[[ -d $mods && -d $WIFI_FIRMWARE/brcm ]] || { echo "no modules for $rel, or no $WIFI_FIRMWARE/brcm" >&2; exit 1; }
+[[ $(dumpe2fs -h "$in" 2>/dev/null | sed -n 's/^Filesystem volume name: *//p') == omamobile-root ]] || { echo "$in is not an Omamobile root" >&2; exit 1; }
+stage=$(mktemp -d); ok=0
+trap 'rm -rf "$stage"; ((ok)) || rm -f "$out"' EXIT
+mkdir -p "$stage/usr/lib/modules" "$stage/usr/lib/firmware"
+cp -r --no-preserve=mode "$mods" "$stage/usr/lib/modules/"
+rm -f "$stage/usr/lib/modules/$rel"/{build,source}
+# depmod wants lib/modules
+ln -s usr/lib "$stage/lib"; depmod -b "$stage" "$rel"; rm "$stage/lib"
+cp -r --no-preserve=mode "$WIFI_FIRMWARE/brcm" "$stage/usr/lib/firmware/"
+cp -r "$here/root/." "$stage/"
+cp --sparse=always "$in" "$out"
+docker run --rm --privileged -v "$stage:/stage:ro" -v "$(dirname "$out"):/w" debian:trixie bash -euc '
+  mkdir /r; mount -o loop "/w/$1" /r; trap "umount /r" EXIT
+  rm -rf /r/usr/lib/modules/*
+  tar -C /stage --owner=0 --group=0 -cf - usr etc | tar -C /r --no-overwrite-dir -xpf -
+  ls /r/usr/lib/modules; sync' _ "$(basename "$out")"
+e2fsck -f -p "$out"
+ok=1
+echo "$out: root for $rel"

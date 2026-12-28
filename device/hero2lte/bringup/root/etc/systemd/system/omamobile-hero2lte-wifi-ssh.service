@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# First boot opens SSH on usb0 only. During bring-up the USB link may fail, so
+# open it on Wi-Fi too; sshd takes keys only.
+[Unit]
+Description=Allow SSH over Wi-Fi during bring-up
+After=omamobile-firstboot.service ufw.service
+ConditionPathExists=!/etc/omamobile/firstboot.conf
+ConditionPathExists=!/var/lib/omamobile/wifi-ssh-allowed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/ufw allow in on wlan0 to any port 22 proto tcp
+ExecStartPost=/usr/bin/touch /var/lib/omamobile/wifi-ssh-allowed
+
+[Install]
+WantedBy=multi-user.target

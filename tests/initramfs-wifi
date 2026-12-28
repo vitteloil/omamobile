@@ -29,7 +29,7 @@ OMAMOBILE_WIFI_DIR=$t/wifi DEVICE=cheetah bin/omamobile initramfs --release > "$
 grep -q 'OMAMOBILE_WIFI_DIR is for local bring-up only' "$t/log" || { cat "$t/log"; fail "a release says why"; }
 pass "packed from the directory, never into a release"
 
-sed -n '/^wifi_load() {$/,/^}$/p' initramfs/init | sed -E "s#(^|[^[:alnum:]_])/(sys|run|dev|lib)/#\1$t/r/\2/#g; s#$t/r/dev/null#/dev/null#g" > "$t/fn"
+sed -n '/^load_guarded() {$/,/^}$/p; /^wifi_load() {$/,/^}$/p; /^late_modules() {$/,/^}$/p' initramfs/init | sed -E "s#(^|[^[:alnum:]_])/(sys|run|dev|lib)/#\1$t/r/\2/#g; s#$t/r/dev/null#/dev/null#g" > "$t/fn"
 grep -q '^wifi_load() {' "$t/fn" || fail "init has wifi_load"
 boot() {  # $1: 0 when the board matches, $2: the previous boot's console
   rm -rf "$t/r"; mkdir -p "$t"/r/{dev,run/pstore-prev,lib/modules/wifi,sys/module/cfg80211,sys/class/net}
@@ -52,6 +52,21 @@ boot 0 'omamobile: wifi: loading\nOops\n'
 prev=$(sed -n 's/^say /omamobile: /p' "$t/out"); boot 0 "$prev\n"
 grep -q insmod "$t/out" || fail "the boot after that tries again"
 pass "loads on its own board, and skips one boot after a crash"
+
+late() {  # $1: the previous boot's console
+  rm -rf "$t/r"; mkdir -p "$t"/r/{dev,run/pstore-prev,lib/modules/late,sys/module/exynos_adc}
+  printf 'exynos_adc\nthermal-generic-adc\n' > "$t/r/lib/modules/late/order"
+  printf '%b' "$1" > "$t/r/run/pstore-prev/console-ramoops-0"
+  : > "$t/out"
+  T=$t sh -c 'say() { echo "say $*" >> $T/out; }; board_matches() { return 0; }
+    insmod() { echo "insmod ${1##*/}" >> $T/out; }; . $T/fn; late_modules'
+}
+late 'omamobile: wifi: loading\n'
+[[ $(tr '\n' ' ' < "$t/out") == "say late: loading insmod thermal-generic-adc.ko say late: loaded " ]] || { cat "$t/out"; fail "late modules load"; }
+[[ $(cat "$t/r/dev/pmsg0") == "late: loaded" ]] || fail "late modules leave their trace"
+late 'omamobile: late: loading\nOops\n'
+! grep -q insmod "$t/out" || fail "late modules are left out after a crash"
+pass "late modules load before the root, and skip one boot after a crash"
 
 # wifi-connect with stand-ins for the radio: the network block, no trace of a
 # refused password, and the address it got

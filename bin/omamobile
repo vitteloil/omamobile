@@ -862,7 +862,7 @@ cmd_initramfs() {
   # order), from this kernel build's modules_install: the directory of this
   # build's release, never an older one left in modules-staging
   local mdir rel
-  if [[ -n ${DEV_INITRAMFS_MODULES:-}${OMAMOBILE_WIFI_DIR:-} ]]; then
+  if [[ -n ${DEV_INITRAMFS_MODULES:-}${DEV_INITRAMFS_LATE_MODULES:-}${OMAMOBILE_WIFI_DIR:-} ]]; then
     rel=$(cat "$KERNEL_OUT/include/config/kernel.release" 2>/dev/null) ||
       die "INITRAMFS_MODULES needs a kernel build: omamobile kernel"
     mdir=$KERNEL_OUT/modules-staging/lib/modules/$rel
@@ -871,6 +871,11 @@ cmd_initramfs() {
       # shellcheck disable=SC2086  # a list of plain module names, checked there
       pack_initramfs_modules "$stage/lib/modules/omamobile" "$mdir" $DEV_INITRAMFS_MODULES
       say "Initramfs modules ($rel): $DEV_INITRAMFS_MODULES"
+    fi
+    if [[ -n ${DEV_INITRAMFS_LATE_MODULES:-} ]]; then
+      # shellcheck disable=SC2086  # a list of plain module names, checked there
+      pack_initramfs_modules "$stage/lib/modules/late" "$mdir" $DEV_INITRAMFS_LATE_MODULES
+      say "Initramfs late modules ($rel): $DEV_INITRAMFS_LATE_MODULES"
     fi
     if [[ -n ${OMAMOBILE_WIFI_DIR:-} ]]; then
       pack_initramfs_wifi "$stage" "$mdir" "$OMAMOBILE_WIFI_DIR"
@@ -1027,8 +1032,8 @@ cmd_images() {
   [[ -f "$KERNEL_OUT/initramfs.cpio.lz4" ]] || die "build the initramfs first: omamobile initramfs"
   # The init insmods INITRAMFS_MODULES, which only load into the kernel they
   # were built with: an initramfs from an older build loses them silently.
-  # The same goes for OMAMOBILE_WIFI_DIR's modules.
-  if [[ -n ${DEV_INITRAMFS_MODULES:-} || -d $KERNEL_OUT/initramfs/lib/modules/wifi ]]; then
+  # The same goes for the late modules and OMAMOBILE_WIFI_DIR's.
+  if [[ -n ${DEV_INITRAMFS_MODULES:-}${DEV_INITRAMFS_LATE_MODULES:-} || -d $KERNEL_OUT/initramfs/lib/modules/wifi ]]; then
     [[ $(cat "$KERNEL_OUT/initramfs.release" 2>/dev/null) == "$(cat "$KERNEL_OUT/include/config/kernel.release")" ]] ||
       die "the initramfs modules are not from this kernel build: omamobile modules && omamobile initramfs"
   fi

@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Clear the failed-boot marker once USB SSH is available
+Wants=sshd.service systemd-networkd.service
+After=sshd.service systemd-networkd.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/omamobile-hero2lte-boot-ready
+RemainAfterExit=yes
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

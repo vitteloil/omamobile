@@ -571,21 +571,29 @@ usb_watch() {
 # well after the USB link, so ssh over the cable comes first. If the previous
 # boot died while loading them, this boot leaves them out: a crash must not
 # become a boot loop without ssh. wifi-connect then joins a network.
+# Load the modules of $2 (names in $2/order) and leave a trace under the tag
+# $1 in pmsg, unless the previous boot died between "loading" and "loaded":
+# then leave them out for this boot. The caller writes "loaded".
+load_guarded() {
+  local m f
+  for f in /run/pstore-prev/*; do
+    [ "$(grep -ao "$1: load[a-z]*" "$f" 2>/dev/null | tail -n 1)" = "$1: loading" ] || continue
+    say "$1: left out, the previous boot died while loading it"
+    return 1
+  done
+  echo "$1: loading" > /dev/pmsg0
+  say "$1: loading"
+  while read -r m; do
+    [ -d "/sys/module/$(echo "$m" | tr - _)" ] || insmod "$2/$m.ko" || say "$1: insmod $m failed"
+  done < "$2/order"
+}
+
 wifi_load() {
-  local m f i
+  local i
   [ -s /lib/modules/wifi/order ] || return 0
   board_matches "wifi modules" || return 0
   sleep 20
-  for f in /run/pstore-prev/*; do
-    [ "$(grep -ao 'wifi: load[a-z]*' "$f" 2>/dev/null | tail -n 1)" = "wifi: loading" ] || continue
-    say "wifi: left out, the previous boot died while loading it"
-    return 0
-  done
-  echo "wifi: loading" > /dev/pmsg0
-  say "wifi: loading"
-  while read -r m; do
-    [ -d "/sys/module/$(echo "$m" | tr - _)" ] || insmod "/lib/modules/wifi/$m.ko" || say "wifi: insmod $m failed"
-  done < /lib/modules/wifi/order
+  load_guarded wifi /lib/modules/wifi || return 0
   for i in $(seq 1 10); do [ -d /sys/class/net/wlan0 ] && break; sleep 1; done
   echo "wifi: loaded" > /dev/pmsg0
   if [ -d /sys/class/net/wlan0 ]; then say "wifi: loaded, run wifi-connect"; else say "wifi: loaded, but no wlan0"; fi
@@ -787,6 +795,18 @@ boot_root() {
     *) say "arch: unknown root mode; holding in RAM"; return 1 ;;
   esac
 }
+# The descriptor's INITRAMFS_LATE_MODULES: drivers nothing here needs but that
+# should run whatever root boots, such as temperature sensors with a critical
+# trip. After USB and ssh, so that a bad one can still be looked at.
+late_modules() {
+  [ -s /lib/modules/late/order ] || return 0
+  board_matches "late modules" || return 0
+  load_guarded late /lib/modules/late || return 0
+  echo "late: loaded" > /dev/pmsg0
+  say "late: loaded"
+}
+late_modules
+
 # A requested NFS root must not silently fall through to a writable UFS root.
 if [ -s /etc/omamobile-nfsroot ]; then
   boot_nfs
