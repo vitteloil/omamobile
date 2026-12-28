@@ -56,6 +56,10 @@ for gpu in '' panfrost; do
 done
 grep -qx 'wifi.powersave = 3' "$tmp/root/etc/NetworkManager/conf.d/zz-omamobile-wifi-powersave.conf"
 grep -q '^export HYPRLAND_NO_RT=1' "$tmp/root/usr/share/uwsm/env.d/20-omamobile-hero2lte-graphics"
+for key in XF86AppSelect XF86HomePage XF86Back; do
+  grep -q "^o.bind(\"$key\", .*, keys)$" "$tmp/root/usr/share/omamobile/hypr/device.lua"
+done
+grep -q 'ATTRS{name}=="max77854-haptic".*FEEDBACKD_TYPE}="vibra"' "$tmp/root/usr/lib/udev/rules.d/72-omamobile-feedbackd.rules"
 grep -q 'scale = 3' "$tmp/root/usr/share/omamobile/hypr/device.lua"
 for unit in systemd-firstboot.service omamobile-boot-success.service \
             omamobile-mmd.service neard.service omamobile-nfc-open.service; do

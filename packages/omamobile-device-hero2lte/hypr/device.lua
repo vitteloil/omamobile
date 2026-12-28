@@ -21,3 +21,11 @@ hl.config({
     animate_mouse_windowdragging = false,
   },
 })
+
+-- The keys below the screen: Recents, Home and Back. Not for the on-screen
+-- keyboards, whose key codes are their own (hypr/phone.lua says more). Not
+-- "locked", so none of them does anything on the lock screen.
+local keys = { device = { inclusive = false, list = { "hl-virtual-keyboard-squeekboard", "hl-virtual-keyboard-tactus" } } }
+o.bind("XF86AppSelect", "Recent apps", "omarchy-shell shell summon omamobile.switcher '{}'", keys)
+o.bind("XF86HomePage", "Home", "omamobile-home", keys)
+o.bind("XF86Back", "Back", "omarchy-shell shell call omamobile.back back ''", keys)
