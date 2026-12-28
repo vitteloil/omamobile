@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Bring the big CPU cores online
+After=omamobile-hero2lte-boot-ready.service sshd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/omamobile-hero2lte-bigcores start
+# Runs on a clean shutdown, not after a crash. Also after a failed start,
+# which systemd does not call ExecStop for
+ExecStopPost=/usr/bin/omamobile-hero2lte-bigcores stop
+
+[Install]
+WantedBy=multi-user.target

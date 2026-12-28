@@ -1,0 +1,18 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# The big cores come online, and stay off once after an unclean shutdown.
+set -u
+bin=$(cd "$(dirname "$0")/.." && pwd)/device/hero2lte/bringup/root/usr/bin/omamobile-hero2lte-bigcores
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT; fail=0
+export OMAMOBILE_SYSFS=$t/sys OMAMOBILE_STATE=$t/state OMAMOBILE_CMDLINE=$t/cmdline
+fresh() { for c in 4 5 6 7; do mkdir -p "$t/sys/devices/system/cpu/cpu$c"; echo 0 >"$t/sys/devices/system/cpu/cpu$c/online"; done; }
+online() { cat "$t"/sys/devices/system/cpu/cpu*/online | tr -d '\n'; }
+check() { if [[ $2 == "$3" ]]; then echo "ok: $1"; else echo "FAIL: $1: got '$2', want '$3'"; fail=1; fi; }
+echo "a kpti=0 b" >"$t/cmdline"
+fresh; "$bin" start >/dev/null; check "first start" "$(online)" 1111
+"$bin" stop; fresh; "$bin" start >/dev/null; check "after a clean shutdown" "$(online)" 1111
+fresh; "$bin" start >/dev/null; check "after a crash" "$(online)" 0000
+fresh; "$bin" start >/dev/null; check "the start after that" "$(online)" 1111
+"$bin" stop; fresh; echo "a b" >"$t/cmdline"; "$bin" start >/dev/null; check "without kpti=0" "$(online)" 0000
+check "no mark without kpti=0" "$(ls "$t/state")" ""
+exit $fail
