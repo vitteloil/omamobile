@@ -25,6 +25,10 @@ done
 python3 -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' "$tmp/root/usr/bin/omamobile-hero2lte-splash"
 [[ $(<"$tmp/root/usr/lib/omamobile/keys-wake-guard-ms") =~ ^[0-9]+$ ]]
 grep -qx 'OMAMOBILE_LOCK_BLANK_MS=[0-9]*' "$tmp/root/usr/lib/omamobile/shell-env.d/20-hero2lte.conf"
+crash="$tmp/root/usr/lib/sysctl.d/60-omamobile-hero2lte-crash.conf"
+grep -qx 'kernel.panic = [1-9][0-9]*' "$crash"
+grep -qx 'kernel.panic_on_oops = 1' "$crash"
+grep -qx 'kernel.panic_on_rcu_stall = 1' "$crash"
 grep -q 'KeepConfiguration=yes' "$tmp/root/usr/lib/systemd/network/20-usb-gadget.network"
 grep -q 'unmanaged-devices=interface-name:usb0' "$tmp/root/usr/lib/NetworkManager/conf.d/10-omamobile-usb.conf"
 grep -q 'LIBGL_ALWAYS_SOFTWARE=1' "$tmp/root/usr/share/uwsm/env.d/20-omamobile-hero2lte-graphics"
