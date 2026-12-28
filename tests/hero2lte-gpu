@@ -8,10 +8,23 @@ export OMAMOBILE_STATE=$t/state PATH=$t/bin:$PATH
 mkdir "$t/bin"; printf '#!/bin/sh\n[ -e "%s/broken" ] && exit 1\necho "$@" >>"%s/loaded"\n' "$t" "$t" >"$t/bin/modprobe"; chmod +x "$t/bin/modprobe"
 loads() { cat "$t/loaded" 2>/dev/null; rm -f "$t/loaded"; }
 check() { if [[ $2 == "$3" ]]; then echo "ok: $1"; else echo "FAIL: $1: got '$2', want '$3'"; fail=1; fi; }
+printf '#!/bin/sh\n[ -e "%s/display" ]\n' "$t" >"$t/bin/modinfo"; chmod +x "$t/bin/modinfo"
+export OMAMOBILE_ROOT=$t/root
 "$bin" start >/dev/null; check "first start" "$(loads)" panfrost
 "$bin" stop; "$bin" start >/dev/null; check "after a clean shutdown" "$(loads)" panfrost
 "$bin" start >/dev/null; check "after a crash" "$?$(loads)" 0
 "$bin" start >/dev/null; check "the start after that" "$(loads)" panfrost
 "$bin" stop; : >"$t/broken"; "$bin" start >/dev/null; check "a driver that does not load is an error" "$?" 1
 "$bin" stop; check "no mark after a clean stop" "$(ls "$t/state")" ""
+# with the display driver in the kernel
+rm "$t/broken"; : >"$t/display"
+mkdir -p "$t"/root/{dev,run,sys/class/{drm/card2-DSI-1,vtconsole/vtcon0,vtconsole/vtcon1}}
+echo '(S) dummy device' >"$t/root/sys/class/vtconsole/vtcon0/name"; echo '(M) frame buffer device' >"$t/root/sys/class/vtconsole/vtcon1/name"
+echo logo | gzip >"$t/root/run/omamobile-splash.bgra.gz"; : >"$t/root/dev/fb0"
+"$bin" start >/dev/null; check "the display after the GPU" "$(loads | tr '\n' ' ')" "panfrost max77838-regulator panel-samsung-s6e3hf4 samsung-dsim exynosdrm "
+check "the console leaves the screen" "$(cat "$t/root/sys/class/vtconsole/vtcon1/bind")$(ls "$t/root/sys/class/vtconsole/vtcon0")" 0name
+check "the boot logo is back" "$(cat "$t/root/dev/fb0")" logo
+"$bin" start >/dev/null; check "neither after a crash" "$(loads)" ""
+rmdir "$t/root/sys/class/drm/card2-DSI-1"; "$bin" start >/dev/null; check "no screen found is not an error" "$?" 0; loads >/dev/null
+"$bin" stop
 exit $fail

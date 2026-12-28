@@ -1,22 +1,47 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Load the GPU driver before the desktop starts (start); note a clean shutdown
-# (stop). If the phone went down without one since, the GPU may be why: this
-# start leaves it off and the desktop uses llvmpipe, the one after tries again.
+# Load the GPU driver and the real display driver before the desktop starts
+# (start); note a clean shutdown (stop). If the phone went down without one
+# since, they may be why: this start leaves both off, so the desktop uses
+# llvmpipe on simpledrm, and the one after tries again.
 set -u
 mark=${OMAMOBILE_STATE:-/var/lib/omamobile}/gpu-on
+root=${OMAMOBILE_ROOT:-}
+picture=$root/run/omamobile-splash.bgra.gz
+
+# The display driver replaces simpledrm. Without it, or if it fails before it
+# takes over, the screen just stays on simpledrm.
+display() {
+  local m c
+  modinfo exynosdrm >/dev/null 2>&1 || return 0
+  for m in max77838-regulator panel-samsung-s6e3hf4 samsung-dsim exynosdrm; do
+    modprobe "$m" || { echo "$m did not load: screen left on simpledrm"; return 0; }
+  done
+  for ((i = 0; i < 50; i++)); do
+    if compgen -G "$root/sys/class/drm/card*-DSI-*" >/dev/null; then break; fi
+    sleep 0.1
+  done
+  ((i < 50)) || { echo "the display driver found no screen"; return 0; }
+  # the boot logo again instead of the console's text
+  for c in "$root"/sys/class/vtconsole/vtcon*; do
+    if grep -qs 'frame buffer' "$c/name"; then echo 0 >"$c/bind"; fi
+  done
+  if [[ -s $picture && -e $root/dev/fb0 ]]; then gzip -dc "$picture" >"$root/dev/fb0" || :; fi
+  echo "display driver loaded"
+}
 
 case ${1:-} in
 start)
   if [[ -e $mark ]]; then
     rm -f "$mark"; sync
-    echo "the phone went down without a clean shutdown: GPU left off this time"
+    echo "the phone went down without a clean shutdown: GPU and display drivers left off this time"
     exit 0
   fi
   mkdir -p "${mark%/*}" && : >"$mark" && sync || { echo "cannot write $mark: GPU left off"; exit 1; }
-  # blacklisted, so that only this loads it
+  # blacklisted, so that only this loads them
   modprobe panfrost || { echo "panfrost did not load"; exit 1; }
   echo "GPU driver loaded"
+  display
   ;;
 stop) rm -f "$mark"; sync ;;
 *) echo "usage: ${0##*/} start|stop" >&2; exit 2 ;;
