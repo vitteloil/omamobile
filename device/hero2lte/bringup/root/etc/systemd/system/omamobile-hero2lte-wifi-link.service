@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Retry the Wi-Fi chip's PCIe link
+After=omamobile-hero2lte-boot-ready.service
+
+[Service]
+Type=oneshot
+ExecStartPre=/usr/bin/sleep 10
+ExecStart=/usr/bin/omamobile-hero2lte-wifi-link
+
+[Install]
+WantedBy=multi-user.target

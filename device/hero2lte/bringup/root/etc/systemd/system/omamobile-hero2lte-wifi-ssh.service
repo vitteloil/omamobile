@@ -9,7 +9,7 @@ ConditionPathExists=!/var/lib/omamobile/wifi-ssh-allowed
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/ufw allow in on wlan0 to any port 22 proto tcp
+ExecStart=/usr/bin/ufw allow in on wlp1s0 to any port 22 proto tcp
 ExecStartPost=/usr/bin/touch /var/lib/omamobile/wifi-ssh-allowed
 
 [Install]

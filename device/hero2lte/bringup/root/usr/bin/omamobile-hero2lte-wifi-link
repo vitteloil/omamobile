@@ -1,0 +1,11 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# The Wi-Fi chip's PCIe link sometimes fails to train early in the boot, and
+# the driver tries only once. Bind it again until it holds.
+dev=157a0000.pcie drv=/sys/bus/platform/drivers/exynos8890-pcie
+for _ in 1 2 3 4 5; do
+  [[ -e /sys/bus/platform/devices/$dev/driver ]] && exit 0
+  [[ -d $drv ]] && echo "$dev" > "$drv/bind" 2>/dev/null
+  sleep 5
+done
+[[ -e /sys/bus/platform/devices/$dev/driver ]]
