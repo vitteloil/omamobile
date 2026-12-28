@@ -1,18 +1,25 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# The big cores come online, and stay off once after an unclean shutdown.
+# The big cores come online and idle CPUs may sleep, but neither once after an
+# unclean shutdown.
 set -u
 bin=$(cd "$(dirname "$0")/.." && pwd)/device/hero2lte/bringup/root/usr/bin/omamobile-hero2lte-bigcores
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT; fail=0
 export OMAMOBILE_SYSFS=$t/sys OMAMOBILE_STATE=$t/state OMAMOBILE_CMDLINE=$t/cmdline
-fresh() { for c in 4 5 6 7; do mkdir -p "$t/sys/devices/system/cpu/cpu$c"; echo 0 >"$t/sys/devices/system/cpu/cpu$c/online"; done; }
+fresh() { for c in 4 5 6 7; do mkdir -p "$t/sys/devices/system/cpu/cpu$c"; echo 0 >"$t/sys/devices/system/cpu/cpu$c/online"; done
+  for c in 0 1 2 3 4 5 6 7; do mkdir -p "$t/sys/devices/system/cpu/cpu$c/cpuidle/state1"; echo 1 >"$t/sys/devices/system/cpu/cpu$c/cpuidle/state1/disable"; done; }
+awake() { cat "$t"/sys/devices/system/cpu/cpu*/cpuidle/state1/disable | tr -d '\n'; }
 online() { cat "$t"/sys/devices/system/cpu/cpu*/online | tr -d '\n'; }
 check() { if [[ $2 == "$3" ]]; then echo "ok: $1"; else echo "FAIL: $1: got '$2', want '$3'"; fail=1; fi; }
 echo "a kpti=0 b" >"$t/cmdline"
 fresh; "$bin" start >/dev/null; check "first start" "$(online)" 1111
+check "all but cpu0 may sleep" "$(awake)" 10000000
 "$bin" stop; fresh; "$bin" start >/dev/null; check "after a clean shutdown" "$(online)" 1111
 fresh; "$bin" start >/dev/null; check "after a crash" "$(online)" 0000
+check "no sleep after a crash" "$(awake)" 11111111
 fresh; "$bin" start >/dev/null; check "the start after that" "$(online)" 1111
 "$bin" stop; fresh; echo "a b" >"$t/cmdline"; "$bin" start >/dev/null; check "without kpti=0" "$(online)" 0000
+rm -r "$t"/sys/devices/system/cpu/cpu*/cpuidle; echo "a kpti=0 b" >"$t/cmdline"; "$bin" start >/dev/null; check "a kernel without sleep states" "$?$(online)" 01111
+"$bin" stop
 check "no mark without kpti=0" "$(ls "$t/state")" ""
 exit $fail

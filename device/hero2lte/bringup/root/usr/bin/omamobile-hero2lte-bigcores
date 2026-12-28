@@ -1,8 +1,9 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Bring the four Mongoose cores online once SSH is up (start), and note a clean
-# shutdown (stop). If the phone went down without one while they were on, they
-# may be why: this start leaves them off, the one after it tries again.
+# Once SSH is up (start), bring the four Mongoose cores online and let every CPU
+# but the first sleep when idle; note a clean shutdown (stop). If the phone went
+# down without one since, they may be why: this start leaves both off, the one
+# after it tries again.
 set -u
 sys=${OMAMOBILE_SYSFS:-/sys}/devices/system/cpu
 mark=${OMAMOBILE_STATE:-/var/lib/omamobile}/bigcores-on
@@ -12,7 +13,7 @@ case ${1:-} in
 start)
   if [[ -e $mark ]]; then
     rm -f "$mark"; sync
-    echo "the phone went down without a clean shutdown: big cores left off this time"
+    echo "the phone went down without a clean shutdown: big cores and CPU sleep left off this time"
     exit 0
   fi
   # With KPTI these cores take TLB conflict aborts
@@ -23,6 +24,11 @@ start)
     echo 1 >"$sys/cpu$cpu/online" || { echo "cpu$cpu did not come online"; exit 1; }
   done
   echo "big cores online"
+  # Not cpu0: it refuses many of its sleeps and wakes up to 34 ms late
+  for cpu in 1 2 3 4 5 6 7; do
+    state=$sys/cpu$cpu/cpuidle/state1/disable
+    [[ -e $state ]] && echo 0 >"$state" || echo "cpu$cpu: no sleep state"
+  done
   ;;
 stop) rm -f "$mark"; sync ;;
 *) echo "usage: ${0##*/} start|stop" >&2; exit 2 ;;
