@@ -35,6 +35,8 @@ install -Dm644 vendor/omamobile/shell-env.d/20-hero2lte.conf \
   "$destination/usr/lib/omamobile/shell-env.d/20-hero2lte.conf"
 install -Dm644 vendor/omamobile/keys-wake-guard-ms "$destination/usr/lib/omamobile/keys-wake-guard-ms"
 install -Dm644 device.conf "$destination/usr/share/omamobile/device.conf"
+install -Dm644 etc/NetworkManager/conf.d/zz-omamobile-wifi-powersave.conf \
+  "$destination/etc/NetworkManager/conf.d/zz-omamobile-wifi-powersave.conf"
 install -Dm644 etc/omamobile-mirrorlist "$destination/etc/pacman.d/omamobile-mirrorlist"
 install -Dm644 LICENSE "$destination/usr/share/licenses/omamobile-device-hero2lte/LICENSE"
 install -Dm644 version "$destination/usr/share/omamobile/device-hero2lte/version"
