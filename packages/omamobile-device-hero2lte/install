@@ -18,6 +18,8 @@ install -Dm644 ucm2/conf.d/Galaxy_S7/Galaxy_S7.conf \
   "$destination/usr/share/alsa/ucm2/conf.d/Galaxy_S7/Galaxy_S7.conf"
 install -Dm644 ucm2/Samsung/hero2lte/HiFi.conf \
   "$destination/usr/share/alsa/ucm2/Samsung/hero2lte/HiFi.conf"
+install -Dm644 vendor/modprobe.d/omamobile-hero2lte-gpu.conf \
+  "$destination/usr/lib/modprobe.d/omamobile-hero2lte-gpu.conf"
 install -Dm644 vendor/systemd/network/20-usb-gadget.network \
   "$destination/usr/lib/systemd/network/20-usb-gadget.network"
 install -Dm644 vendor/NetworkManager/conf.d/10-omamobile-usb.conf \
