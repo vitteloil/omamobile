@@ -16,6 +16,15 @@ trap 'rm -rf "$tmp"' EXIT
 [[ -f $tmp/root/etc/pacman.d/omamobile-mirrorlist ]]
 [[ -f $tmp/root/usr/share/licenses/omamobile-device-hero2lte/LICENSE ]]
 [[ -f $tmp/root/usr/share/omamobile/device-hero2lte/version ]]
+for f in bin/omamobile-hero2lte-splash lib/systemd/user/graphical-session.target.wants/omamobile-hero2lte-splash.service \
+         lib/systemd/user/voxtype.service.d/10-omamobile-hero2lte.conf lib/systemd/system.conf.d/10-omamobile-hero2lte-splash.conf \
+         lib/systemd/system/plymouth-start.service.d/10-omamobile-hero2lte-graphical.conf \
+         lib/systemd/system/plymouth-quit.service.d/10-omamobile-retain-splash.conf; do
+  [[ -s $tmp/root/usr/$f ]] || { echo "not ok - missing /usr/$f" >&2; exit 1; }
+done
+python3 -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' "$tmp/root/usr/bin/omamobile-hero2lte-splash"
+[[ $(<"$tmp/root/usr/lib/omamobile/keys-wake-guard-ms") =~ ^[0-9]+$ ]]
+grep -qx 'OMAMOBILE_LOCK_BLANK_MS=[0-9]*' "$tmp/root/usr/lib/omamobile/shell-env.d/20-hero2lte.conf"
 grep -q 'KeepConfiguration=yes' "$tmp/root/usr/lib/systemd/network/20-usb-gadget.network"
 grep -q 'unmanaged-devices=interface-name:usb0' "$tmp/root/usr/lib/NetworkManager/conf.d/10-omamobile-usb.conf"
 grep -q 'LIBGL_ALWAYS_SOFTWARE=1' "$tmp/root/usr/share/uwsm/env.d/20-omamobile-hero2lte-graphics"

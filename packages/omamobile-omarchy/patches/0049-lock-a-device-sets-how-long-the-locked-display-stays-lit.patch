@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT
+# Lock: a device may set how long the locked display stays lit, with
+# OMAMOBILE_LOCK_BLANK_MS in its shell-env.d file (0034). The Galaxy S7 edge
+# renders in software: the lock's first frame comes up to 3 s after a wake,
+# out of 10 s (0003), and at boot the lock went dark as soon as it was up.
+# Unset, or not a whole number of at least 5000: 10 s and 5 s, as before.
+#
+# Applies on top of 0003, against Omarchy 4.5.0-3.
+diff --git i/shell/plugins/lock/Service.qml w/shell/plugins/lock/Service.qml
+--- i/shell/plugins/lock/Service.qml
++++ w/shell/plugins/lock/Service.qml
+@@ -786,7 +786,8 @@
+   Timer {
+     id: idleBlankTimer
+     // Touch-only devices (the number pad) get longer to find and use it.
+-    readonly property int idleMs: root.keypad ? 10000 : 5000
++    readonly property int deviceMs: parseInt(Quickshell.env("OMAMOBILE_LOCK_BLANK_MS") || "0", 10) || 0
++    readonly property int idleMs: deviceMs >= 5000 ? deviceMs : root.keypad ? 10000 : 5000
+     // A resume reaches this as soon as the kernel thaws, seconds before the
+     // panel lights (on NVIDIA it waits out a VT switch and a modeset), so the
+     // idle run-up blanked the lock just as it appeared.

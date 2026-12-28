@@ -44,6 +44,21 @@ excluded and will be overwritten when the Arch root is installed.
 - Forced restart: hold Power + Volume Down about 7 s.
 - No fastboot on this bootloader; no A/B slots.
 
+## Screen at boot and at a wake (2026-12-28)
+
+- The init draws Omarchy's logo (`INITRAMFS_SPLASH=1`). A build host without
+  Omarchy's theme or ImageMagick needs `SPLASH_BGRA_GZ`, made with the
+  `magick` line in `bin/omamobile`; without it the image boots with text.
+- Then Plymouth (`--graphical-boot`, `--retain-splash`), then
+  `omamobile-hero2lte-splash` over Hyprland until the session is locked.
+- Power wakes the screen. Read from the framebuffer: the lock at 0.7 s, black
+  from 1.2 to 2.8 s (Hyprland's first llvmpipe frame), then the lock. A second
+  press within 4 s of the wake keeps the screen on (`keys-wake-guard-ms`).
+- The locked screen goes dark by the lock's own timer, not the idle one:
+  30 s here (`OMAMOBILE_LOCK_BLANK_MS`), 10 s on other phones. The idle lock
+  is `idle.lock` in `~/.config/omarchy/shell.json`: 60 s by default, set to
+  300 by hand on the first phone.
+
 ## Build and test results
 
 (Filled in after the last build and on-device verification; no identifiers or

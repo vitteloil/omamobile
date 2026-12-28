@@ -601,6 +601,9 @@ initramfs_config() {
   if [[ -n ${DEV_INITRAMFS_FB_WAIT:-} ]]; then
     [[ $DEV_INITRAMFS_FB_WAIT == 1 ]] || die "INITRAMFS_FB_WAIT must be 1 or absent"
   fi
+  if [[ -n ${DEV_INITRAMFS_SPLASH:-} ]]; then
+    [[ $DEV_INITRAMFS_SPLASH == 1 ]] || die "INITRAMFS_SPLASH must be 1 or absent"
+  fi
   if [[ -n ${DEV_SIMPLEFB_TRIG_CON:-} ]]; then
     local rest=$DEV_SIMPLEFB_TRIG_CON trig_pairs=()
     while [[ -n $rest ]]; do
@@ -675,6 +678,10 @@ initramfs_config() {
   # Draw the splash once fb0 exists rather than at once
   if [[ -n ${DEV_INITRAMFS_FB_WAIT:-} ]]; then
     : > "$etc/omamobile-fb-wait"
+  fi
+  # Draw it without "splash" on the kernel command line
+  if [[ -n ${DEV_INITRAMFS_SPLASH:-} ]]; then
+    : > "$etc/omamobile-splash"
   fi
   if [[ -n ${DEV_SIMPLEFB_TRIG_CON:-} ]]; then
     printf '%s\n' "$DEV_SIMPLEFB_TRIG_LINES" > "$etc/omamobile-simplefb-trig"

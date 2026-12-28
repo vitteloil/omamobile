@@ -21,8 +21,12 @@ mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run
 # With "splash" on the command line, Plymouth shows the boot animation once
 # Arch starts, so keep status lines off the screen (they still go to kmsg).
 # Storage-guard warnings always show.
+# The descriptor's INITRAMFS_SPLASH=1 packs /etc/omamobile-splash, which does
+# the same for a phone whose command line sits in the kernel's device tree.
 SCREEN=/dev/tty0
-if grep -qw splash /proc/cmdline; then
+packed_splash=
+[ -f /etc/omamobile-splash ] && [ -f /splash.bgra.gz ] && packed_splash=1
+if [ -n "$packed_splash" ] || grep -qw splash /proc/cmdline; then
   SCREEN=/dev/null
   # Replace the bootloader's logo with Omarchy's at once; Plymouth draws the
   # same screen when Arch starts, so the two join up. With the descriptor's
@@ -36,6 +40,25 @@ if grep -qw splash /proc/cmdline; then
     [ -f /splash.bgra.gz ] && zcat /splash.bgra.gz > /dev/fb0 2>/dev/null
   fi
 fi
+# Without "splash" the kernel still logs to the screen: only its errors from
+# here on. The cursor waits, hidden, on the last line, because systemd clears
+# from the cursor down when it opens the console. The picture stays in /run
+# for whoever wants to show the same one later.
+if [ -n "$packed_splash" ]; then
+  read -r console_level _ < /proc/sys/kernel/printk
+  echo 4 > /proc/sys/kernel/printk
+  printf '\033[?25l\033[999;1H' > /dev/tty0 2>/dev/null
+  cp /splash.bgra.gz /run/omamobile-splash.bgra.gz
+fi
+# Arch did not start: the picture makes way for what this init logged, and
+# then for the rescue shell.
+splash_off() {
+  [ -n "$packed_splash" ] || return 0
+  packed_splash=
+  SCREEN=/dev/tty0
+  echo "$console_level" > /proc/sys/kernel/printk
+  { printf '\033[?25h\033[2J\033[H'; dmesg | grep 'omamobile: ' | tail -n 40; } > $SCREEN 2>/dev/null
+}
 
 # --- UFS safety: every SCSI disk is read-only, before anything else runs ---
 # The UFS device holds irreplaceable per-device calibration (efs, persist,
@@ -814,6 +837,7 @@ if [ -s /etc/omamobile-nfsroot ]; then
 else
   boot_root
 fi
+splash_off
 
 # PID 1 must never exit: if it does the kernel panics and freezes (silently,
 # since ABL sets console=null). So keep a shell on the screen in a loop

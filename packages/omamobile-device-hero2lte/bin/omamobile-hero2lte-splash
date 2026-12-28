@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Keep the boot logo up from Hyprland's first frame to the lock screen.
+
+The shell needs 30-45 s on this phone (llvmpipe on four A53 cores), and until
+then Hyprland shows black. This draws one still picture on the overlay layer,
+which the session lock covers, and ends once the session is locked. The
+picture is the one the init drew: it leaves it in /run. No toolkit: a GL
+client (imv) took 3.7 s and 245 MB for the same frame, on an idle phone.
+"""
+import gzip
+import os
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+PICTURE = "/run/omamobile-splash.bgra.gz"
+WIDTH, HEIGHT = 1440, 2560
+# With a lock at login (lock-on-start) it ends at the lock; these are the
+# longest it may stay, with that toggle and without.
+LIMIT, LIMIT_NO_LOCK = 90, 40
+TOGGLE = os.path.expanduser("~/.local/state/omarchy/toggles/lock-on-start")
+
+
+def uint(*values):
+    return struct.pack(f"<{len(values)}I", *values)
+
+
+def string(text):
+    raw = text.encode() + b"\0"
+    return uint(len(raw)) + raw + b"\0" * (-len(raw) % 4)
+
+
+class Wayland:
+    def __init__(self):
+        path = os.path.join(os.environ["XDG_RUNTIME_DIR"], os.environ["WAYLAND_DISPLAY"])
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.connect(path)
+        self.last = 1
+        self.data = b""
+
+    def new(self):
+        self.last += 1
+        return self.last
+
+    def send(self, obj, opcode, body=b"", fd=None):
+        message = uint(obj, (8 + len(body)) << 16 | opcode) + body
+        if fd is None:
+            self.sock.sendall(message)
+        else:
+            socket.send_fds(self.sock, [message], [fd])
+
+    def events(self, timeout):
+        """The events that arrive within timeout seconds, as (object, opcode, body)."""
+        self.sock.settimeout(timeout)
+        try:
+            chunk = self.sock.recv(65536)
+        except TimeoutError:
+            return
+        if not chunk:
+            sys.exit(0)  # the compositor is gone
+        self.data += chunk
+        while len(self.data) >= 8:
+            obj, word = struct.unpack_from("<II", self.data)
+            size = word >> 16
+            if len(self.data) < size:
+                return
+            body, self.data = self.data[8:size], self.data[size:]
+            if obj == 1 and word & 0xFFFF == 0:
+                sys.exit(f"omamobile-hero2lte-splash: Wayland error: {body[12:].rstrip(bytes(1)).decode(errors='replace')}")
+            yield obj, word & 0xFFFF, body
+
+
+def locked():
+    try:
+        answer = subprocess.run(["hyprctl", "locked"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return answer.stdout.strip() == "true"
+
+
+def main():
+    try:
+        with gzip.open(PICTURE) as f:
+            picture = f.read()
+    except OSError:
+        return  # booted without the early splash
+    if len(picture) != WIDTH * HEIGHT * 4 or locked():
+        return
+
+    way = Wayland()
+    registry, done = way.new(), way.new()
+    way.send(1, 1, uint(registry))
+    way.send(1, 0, uint(done))
+    names, ready = {}, False
+    while not ready:
+        for obj, opcode, body in way.events(10):
+            if obj == registry and opcode == 0:
+                name, length = struct.unpack_from("<II", body)
+                names[body[8:8 + length - 1].decode()] = name
+            ready = ready or obj == done
+
+    def bind(interface):
+        if interface not in names:
+            sys.exit(f"omamobile-hero2lte-splash: no {interface}")
+        new = way.new()
+        way.send(registry, 0, uint(names[interface]) + string(interface) + uint(1, new))
+        return new
+
+    compositor, shm = bind("wl_compositor"), bind("wl_shm")
+    shell, viewporter = bind("zwlr_layer_shell_v1"), bind("wp_viewporter")
+
+    fd = os.memfd_create("splash")
+    with open(fd, "wb", closefd=False) as f:
+        f.write(picture)
+    pool, buffer = way.new(), way.new()
+    way.send(shm, 0, uint(pool) + uint(len(picture)), fd)
+    way.send(pool, 0, uint(buffer, 0, WIDTH, HEIGHT, WIDTH * 4, 1))  # XRGB8888
+
+    surface, region = way.new(), way.new()
+    way.send(compositor, 0, uint(surface))
+    way.send(compositor, 1, uint(region))
+    way.send(surface, 5, uint(region))  # no input: touches go to what is below
+    viewport = way.new()
+    way.send(viewporter, 1, uint(viewport, surface))
+    layer = way.new()
+    way.send(shell, 0, uint(layer, surface, 0, 3) + string("omamobile-splash"))  # overlay
+    way.send(layer, 1, uint(15))  # every edge
+    way.send(layer, 2, struct.pack("<i", -1))  # over the bar's space too
+    way.send(surface, 6)
+
+    end = time.monotonic() + (LIMIT if os.path.exists(TOGGLE) else LIMIT_NO_LOCK)
+    while time.monotonic() < end:
+        for obj, opcode, body in way.events(1):
+            if obj == layer and opcode == 1:
+                return
+            if obj == layer and opcode == 0:
+                serial, width, height = struct.unpack("<III", body)
+                way.send(layer, 6, uint(serial))
+                way.send(viewport, 2, uint(width, height))
+                way.send(surface, 1, uint(buffer, 0, 0))
+                way.send(surface, 2, uint(0, 0, width, height))
+                way.send(surface, 6)
+        if locked():
+            time.sleep(2)  # the lock's own first frame is slow too
+            return
+
+
+main()

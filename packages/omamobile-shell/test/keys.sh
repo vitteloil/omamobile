@@ -220,6 +220,22 @@ press; grep -q "omarchy-shell lock wake" "$log" || fail "locked and dark: a pres
 grep -q "omarchy-brightness-display on" "$log" || fail "locked and dark: a press lights the screen"
 grep -q "lock dark" "$log" && fail "locked and dark: a wake doesn't tell the lock it went dark"
 grep -q "omarchy-system-lock" "$log" && fail "locked and dark: a press does not lock again"
+# A device whose lock takes seconds to draw (keys-wake-guard-ms): a second
+# press soon after the wake keeps the screen on; without it, it turns it off.
+echo 60000 >"$t/guard"
+for guard in "$t/guard" "$t/none"; do
+  export OMAMOBILE_KEYS_WAKE_GUARD=$guard
+  echo false >"$t/dpms"; press; echo true >"$t/dpms"; : >"$log"
+  sleep 0.6; keys power-down; keys power-up
+  if [[ $guard == "$t/guard" ]]; then
+    grep -q "omarchy-brightness-display off" "$log" && fail "wake guard: a press soon after the wake doesn't turn the screen off"
+    grep -q "omarchy-shell lock wake" "$log" || fail "wake guard: that press starts the lock's blank timer again"
+    echo 1 >"$t/run/omamobile-keys/woke-at"; sleep 0.9; keys power-down; keys power-up
+  fi
+  grep -q "omarchy-brightness-display off" "$log" || fail "no wake guard, or a later press: the screen goes off"
+done
+unset OMAMOBILE_KEYS_WAKE_GUARD
+echo "ok - power key: a press while the lock is still being drawn keeps the screen on (keys-wake-guard-ms)"
 # hyprctl failing must read as "screen on": the press locks, never wakes blind.
 cat >"$t/bin/hyprctl" <<STUB
 #!/bin/bash

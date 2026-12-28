@@ -50,7 +50,44 @@ refuses "an fb0 wait other than 1" 's/^INITRAMFS_FB_WAIT=.*/INITRAMFS_FB_WAIT=ye
 refuses "board steps without COMPATIBLE" '/^COMPATIBLE=/d' 'COMPATIBLE is missing'
 pass "refuses a malformed USB switch, one without i2c-tools, a bad fb0 wait, and no COMPATIBLE"
 
+refuses "a packed splash other than 1" 's/^INITRAMFS_FB_WAIT=.*/INITRAMFS_SPLASH=yes/' 'INITRAMFS_SPLASH must be 1'
+[[ ! -e $t/etc-raven/omamobile-splash ]] || fail "raven packs no splash marker"
+DEVICE=hero2lte bin/omamobile initramfs-config "$t/etc-hero2lte" > "$t/log" 2>&1 || { cat "$t/log"; fail "hero2lte: initramfs-config"; }
+[[ -e $t/etc-hero2lte/omamobile-splash ]] || fail "hero2lte packs the splash marker"
+pass "only a descriptor with INITRAMFS_SPLASH=1 packs the splash marker"
+
 # --- Boot time ---
+# The init's splash block, run on files in $t/s: $1 the command line, $2 yes
+# for the marker, $3 yes for the picture. Then Arch fails to start.
+sed -n '/^SCREEN=\/dev\/tty0$/,/^# --- UFS safety/p' "$init" > "$t/splash.sh"
+grep -c '^splash_off$' "$init" > "$t/log" || fail "the init calls splash_off"
+splash_run() {
+  local s=$t/s; rm -rf "$s"; mkdir -p "$s/run"
+  echo "$1" > "$s/cmdline"; printf '7\t4\t1\t7\n' > "$s/printk"; : > "$s/tty0"
+  [[ $2 != yes ]] || : > "$s/marker"
+  [[ $3 != yes ]] || printf PICTURE | gzip > "$s/splash.gz"
+  sed -e "s|/etc/omamobile-splash|$s/marker|; s|/etc/omamobile-fb-wait|$s/none|" \
+      -e "s|/run/omamobile-splash.bgra.gz|$s/run/pic|; s|/proc/cmdline|$s/cmdline|" \
+      -e "s|/proc/sys/kernel/printk|$s/printk|; s|/dev/tty0|$s/tty0|; s|/dev/fb0|$s/fb0|" \
+      -e "s|/splash.bgra.gz|$s/splash.gz|g" "$t/splash.sh" > "$s/run.sh"
+  { echo "dmesg() { echo '[1] omamobile: arch: no userdata partition'; echo '[2] other'; }"
+    cat "$s/run.sh"
+    echo "echo \"screen \$SCREEN level \$(cut -c1 $s/printk)\"; splash_off; echo \"after \$SCREEN level \$(cut -c1 $s/printk)\""
+  } > "$s/all.sh"
+  sh "$s/all.sh" > "$s/out" 2>"$s/err" || { cat "$s/err"; fail "the splash block runs ($*)"; }
+}
+splash_run "console=tty0" yes yes
+[[ $(cat "$t/s/fb0") == PICTURE && -s $t/s/run/pic ]] || fail "the marker draws the picture and leaves it in /run"
+[[ $(cat "$t/s/out") == "screen /dev/null level 4"$'\n'"after $t/s/tty0 level 7" ]] || { cat "$t/s/out"; fail "status lines go off the screen, then back on it"; }
+grep -c 'no userdata partition' "$t/s/tty0" > "$t/log" || fail "a failed boot shows why on the screen"
+splash_run "console=tty0" yes no
+[[ ! -e $t/s/fb0 && $(sed -n 1p "$t/s/out") == "screen $t/s/tty0 level 7" ]] || fail "a marker without a picture keeps the text"
+splash_run "console=tty0" no yes
+[[ ! -e $t/s/fb0 && $(sed -n 1p "$t/s/out") == "screen $t/s/tty0 level 7" ]] || fail "no marker and no \"splash\": the text as before"
+splash_run "console=tty0 splash" no yes
+[[ $(cat "$t/s/fb0") == PICTURE && $(sed -n 1p "$t/s/out") == "screen /dev/null level 7" && ! -s $t/s/tty0 ]] || fail "\"splash\" on the command line draws as before"
+pass "the packed splash is drawn, and a failed boot gets its text back"
+
 {
   sed -n '/^board_matches() {$/,/^}$/p' "$init"
   sed -n '/^load_modules() {$/,/^}$/p' "$init"

@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Boot logo until the lock screen
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionPathExists=/run/omamobile-splash.bgra.gz
+
+[Service]
+ExecStart=/usr/bin/omamobile-hero2lte-splash
+
+[Install]
+WantedBy=graphical-session.target

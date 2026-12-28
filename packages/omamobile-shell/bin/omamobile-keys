@@ -361,6 +361,13 @@ short_press() {
 # here word for word, and a press doesn't wait for the one before. These go
 # once it has run on the other phones.
 android_power=${OMAMOBILE_POWER_KEY_ANDROID:-}
+# Milliseconds after a wake in which another press can't turn the locked
+# screen off, from the device's package; 0 without one. On the Galaxy S7 edge
+# (software rendering) a wake shows the lock for 0.4 s, then black for 1.6 s,
+# then the lock again: people press again in the black, and that press put the
+# phone back to sleep.
+wake_guard=$(cat "${OMAMOBILE_KEYS_WAKE_GUARD:-/usr/lib/omamobile/keys-wake-guard-ms}" 2>/dev/null)
+[[ $wake_guard =~ ^[0-9]{1,5}$ ]] || wake_guard=0
 if [[ $android_power != 1 ]]; then
 serially() { "$@"; }
 
@@ -401,7 +408,11 @@ short_press() {
     omarchy-system-lock
   elif locked; then
     if screen_off; then
+      echo "$1" >"$state/woke-at"
       wake_locked
+    elif (( $1 - $(cat "$state/woke-at" 2>/dev/null || echo 0) < wake_guard )); then
+      # The screen is still coming on from the press before: keep it on.
+      omarchy-shell lock wake >/dev/null 2>&1
     else
       lock_dark
       omarchy-brightness-display off
