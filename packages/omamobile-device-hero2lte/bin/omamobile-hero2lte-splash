@@ -18,7 +18,6 @@ import gzip
 import os
 import socket
 import struct
-import subprocess
 import sys
 import time
 
@@ -28,9 +27,9 @@ WIDTH, HEIGHT = 1440, 2560
 # longest it may stay, with that toggle and without.
 LIMIT, LIMIT_NO_LOCK = 90, 40
 COMPOSITOR_WAIT = 60
-# hyprctl takes seconds while the phone is starting, and a new size from
-# Hyprland has to be answered at once: don't ask about the lock too soon or often
-LOCK_CHECK_AFTER, LOCK_CHECK_EVERY = 20, 2
+# Often: someone quick unlocks within seconds, and a lock that was missed
+# leaves the logo over the desktop
+LOCK_CHECK_EVERY = 0.5
 MARKER = os.path.expanduser("~/.local/state/omarchy/background-intro.session-id")
 TOGGLE = os.path.expanduser("~/.local/state/omarchy/toggles/lock-on-start")
 
@@ -115,11 +114,17 @@ def skip_shell_cover():
 
 
 def locked():
+    """Ask Hyprland itself: hyprctl takes seconds while the phone is starting."""
+    path = os.path.join(os.environ["XDG_RUNTIME_DIR"], "hypr",
+                        os.environ["HYPRLAND_INSTANCE_SIGNATURE"], ".socket.sock")
     try:
-        answer = subprocess.run(["hyprctl", "locked"], capture_output=True, text=True, timeout=5)
-    except (OSError, subprocess.TimeoutExpired):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(1)
+            sock.connect(path)
+            sock.sendall(b"locked")
+            return sock.recv(64).strip() == b"true"
+    except OSError:
         return False
-    return answer.stdout.strip() == "true"
 
 
 def main():
@@ -173,10 +178,10 @@ def main():
     way.send(layer, 2, struct.pack("<i", -1))  # over the bar's space too
     way.send(surface, 6)
 
-    check = time.monotonic() + LOCK_CHECK_AFTER
+    check = time.monotonic()
     end = time.monotonic() + (LIMIT if os.path.exists(TOGGLE) else LIMIT_NO_LOCK)
     while time.monotonic() < end:
-        for obj, opcode, body in way.events(1):
+        for obj, opcode, body in way.events(LOCK_CHECK_EVERY):
             if obj == layer and opcode == 1:
                 return
             if obj == layer and opcode == 0:
