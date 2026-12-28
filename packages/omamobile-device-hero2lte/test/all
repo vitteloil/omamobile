@@ -45,7 +45,15 @@ speaker=$(sed -n "s/.*'Speaker Volume' \([0-9]*\)\".*/\1/p" "$ucm/Samsung/hero2l
 grep -qx "blacklist panfrost" "$tmp/root/usr/lib/modprobe.d/omamobile-hero2lte-gpu.conf"
 grep -q 'KeepConfiguration=yes' "$tmp/root/usr/lib/systemd/network/20-usb-gadget.network"
 grep -q 'unmanaged-devices=interface-name:usb0' "$tmp/root/usr/lib/NetworkManager/conf.d/10-omamobile-usb.conf"
-grep -q 'LIBGL_ALWAYS_SOFTWARE=1' "$tmp/root/usr/share/uwsm/env.d/20-omamobile-hero2lte-graphics"
+# llvmpipe without the GPU driver, the GPU with it, simpledrm's card either way
+for gpu in '' panfrost; do
+  drm=$tmp/drm$gpu; mkdir -p "$drm"/{card0,card1,renderD128}/device "$tmp"/drivers/{simple-framebuffer,panfrost}
+  card=card0; want=1; [[ -z $gpu ]] || { card=card1; want=gpu; }
+  ln -s "$tmp/drivers/simple-framebuffer" "$drm/$card/device/driver"
+  [[ -z $gpu ]] || ln -s "$tmp/drivers/panfrost" "$drm/renderD128/device/driver"
+  got=$(HERO2LTE_DRM=$drm sh -euc '. "$1"; echo "$AQ_DRM_DEVICES ${LIBGL_ALWAYS_SOFTWARE:-gpu}"' sh "$tmp/root/usr/share/uwsm/env.d/20-omamobile-hero2lte-graphics")
+  [[ $got == "/dev/dri/$card $want" ]]
+done
 grep -qx 'wifi.powersave = 3' "$tmp/root/etc/NetworkManager/conf.d/zz-omamobile-wifi-powersave.conf"
 grep -q '^export HYPRLAND_NO_RT=1' "$tmp/root/usr/share/uwsm/env.d/20-omamobile-hero2lte-graphics"
 grep -q 'scale = 3' "$tmp/root/usr/share/omamobile/hypr/device.lua"

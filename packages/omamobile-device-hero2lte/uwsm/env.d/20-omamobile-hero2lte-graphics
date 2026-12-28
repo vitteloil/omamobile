@@ -1,12 +1,27 @@
 # SPDX-License-Identifier: MIT
-# Force software rendering until a Mali/Panfrost userspace driver is available.
-# Do NOT set MESA_LOADER_DRIVER_OVERRIDE: Mesa picks llvmpipe for simpledrm.
-export LIBGL_ALWAYS_SOFTWARE=1
-export GALLIUM_DRIVER=llvmpipe
-export QT_QUICK_BACKEND=software
-unset QSG_RHI_BACKEND
-# Leave half of the eight A53 cores to applications.
-export LP_NUM_THREADS=4
+# Render on the Mali-T880 when panfrost is loaded, with llvmpipe otherwise.
+# The screen is simpledrm's card; the GPU's card has no display.
+hero2lte_drm=${HERO2LTE_DRM:-/sys/class/drm}
+hero2lte_gpu=
+for hero2lte_card in "$hero2lte_drm"/card[0-9] "$hero2lte_drm"/renderD128; do
+  case "$(readlink -f "$hero2lte_card/device/driver" 2>/dev/null)" in
+    */simple-framebuffer) export AQ_DRM_DEVICES="/dev/dri/${hero2lte_card##*/}" ;;
+    */panfrost) hero2lte_gpu=1 ;;
+  esac
+done
+# Do NOT set MESA_LOADER_DRIVER_OVERRIDE: Mesa picks the right driver itself.
+if [ -n "$hero2lte_gpu" ]; then
+  unset LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER QT_QUICK_BACKEND LP_NUM_THREADS
+  export QSG_RHI_BACKEND=opengl
+else
+  export LIBGL_ALWAYS_SOFTWARE=1
+  export GALLIUM_DRIVER=llvmpipe
+  export QT_QUICK_BACKEND=software
+  unset QSG_RHI_BACKEND
+  # Leave half of the eight cores to applications.
+  export LP_NUM_THREADS=4
+fi
+unset hero2lte_drm hero2lte_gpu hero2lte_card
 # No screen reader on the phone: skip the AT-SPI bridge in GTK/Chromium.
 export NO_AT_BRIDGE=1
 # Without a GPU one frame can take over 0.2 s of CPU time, and the kernel kills
