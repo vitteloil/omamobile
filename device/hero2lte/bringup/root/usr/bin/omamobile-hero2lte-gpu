@@ -1,0 +1,23 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Load the GPU driver before the desktop starts (start); note a clean shutdown
+# (stop). If the phone went down without one since, the GPU may be why: this
+# start leaves it off and the desktop uses llvmpipe, the one after tries again.
+set -u
+mark=${OMAMOBILE_STATE:-/var/lib/omamobile}/gpu-on
+
+case ${1:-} in
+start)
+  if [[ -e $mark ]]; then
+    rm -f "$mark"; sync
+    echo "the phone went down without a clean shutdown: GPU left off this time"
+    exit 0
+  fi
+  mkdir -p "${mark%/*}" && : >"$mark" && sync || { echo "cannot write $mark: GPU left off"; exit 1; }
+  # blacklisted, so that only this loads it
+  modprobe panfrost || { echo "panfrost did not load"; exit 1; }
+  echo "GPU driver loaded"
+  ;;
+stop) rm -f "$mark"; sync ;;
+*) echo "usage: ${0##*/} start|stop" >&2; exit 2 ;;
+esac
