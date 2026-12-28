@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MIT
 [Unit]
 Description=Boot logo until the lock screen
-PartOf=graphical-session.target
-After=graphical-session.target
+# Waits for Hyprland by itself: started after it, the screen is black meanwhile
+ConditionUser=!@system
 ConditionPathExists=/run/omamobile-splash.bgra.gz
 
 [Service]
 ExecStart=/usr/bin/omamobile-hero2lte-splash
 
 [Install]
-WantedBy=graphical-session.target
+WantedBy=default.target

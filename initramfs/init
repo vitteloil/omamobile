@@ -28,6 +28,13 @@ packed_splash=
 [ -f /etc/omamobile-splash ] && [ -f /splash.bgra.gz ] && packed_splash=1
 if [ -n "$packed_splash" ] || grep -qw splash /proc/cmdline; then
   SCREEN=/dev/null
+  # Empty the console and quieten the kernel before the picture goes up:
+  # fbcon writes its old text over it the next time it redraws.
+  if [ -n "$packed_splash" ]; then
+    read -r console_level _ < /proc/sys/kernel/printk
+    echo 4 > /proc/sys/kernel/printk
+    printf '\033[2J\033[?25l\033[999;1H' > /dev/tty0 2>/dev/null
+  fi
   # Replace the bootloader's logo with Omarchy's at once; Plymouth draws the
   # same screen when Arch starts, so the two join up. With the descriptor's
   # INITRAMFS_FB_WAIT (raven: simpledrm's fb0 appears only once the PMIC
@@ -45,9 +52,6 @@ fi
 # from the cursor down when it opens the console. The picture stays in /run
 # for whoever wants to show the same one later.
 if [ -n "$packed_splash" ]; then
-  read -r console_level _ < /proc/sys/kernel/printk
-  echo 4 > /proc/sys/kernel/printk
-  printf '\033[?25l\033[999;1H' > /dev/tty0 2>/dev/null
   cp /splash.bgra.gz /run/omamobile-splash.bgra.gz
 fi
 # Arch did not start: the picture makes way for what this init logged, and

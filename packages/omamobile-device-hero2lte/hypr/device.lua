@@ -15,6 +15,8 @@ hl.config({
     cm_enabled = false,
   },
   misc = {
+    -- the boot logo's background, for the moments before a picture is up
+    background_color = "rgb(1a1b26)",
     animate_manual_resizes = false,
     animate_mouse_windowdragging = false,
   },

@@ -16,7 +16,7 @@ trap 'rm -rf "$tmp"' EXIT
 [[ -f $tmp/root/etc/pacman.d/omamobile-mirrorlist ]]
 [[ -f $tmp/root/usr/share/licenses/omamobile-device-hero2lte/LICENSE ]]
 [[ -f $tmp/root/usr/share/omamobile/device-hero2lte/version ]]
-for f in bin/omamobile-hero2lte-splash lib/systemd/user/graphical-session.target.wants/omamobile-hero2lte-splash.service \
+for f in bin/omamobile-hero2lte-splash lib/systemd/user/default.target.wants/omamobile-hero2lte-splash.service \
          lib/systemd/user/voxtype.service.d/10-omamobile-hero2lte.conf lib/systemd/system.conf.d/10-omamobile-hero2lte-splash.conf \
          lib/systemd/system/plymouth-start.service.d/10-omamobile-hero2lte-graphical.conf \
          lib/systemd/system/plymouth-quit.service.d/10-omamobile-retain-splash.conf; do

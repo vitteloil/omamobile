@@ -19,11 +19,12 @@ install -Dm644 uwsm/env.d/20-omamobile-hero2lte-graphics \
   "$destination/usr/share/uwsm/env.d/20-omamobile-hero2lte-graphics"
 install -Dm644 hypr/device.lua "$destination/usr/share/omamobile/hypr/device.lua"
 install -Dm755 bin/omamobile-hero2lte-splash "$destination/usr/bin/omamobile-hero2lte-splash"
+install -Dm755 bin/omamobile-hero2lte-splash-fb "$destination/usr/lib/omamobile/hero2lte-splash-fb"
 install -Dm644 vendor/systemd/user/omamobile-hero2lte-splash.service \
   "$destination/usr/lib/systemd/user/omamobile-hero2lte-splash.service"
-install -d "$destination/usr/lib/systemd/user/graphical-session.target.wants"
+install -d "$destination/usr/lib/systemd/user/default.target.wants"
 ln -sfn ../omamobile-hero2lte-splash.service \
-  "$destination/usr/lib/systemd/user/graphical-session.target.wants/omamobile-hero2lte-splash.service"
+  "$destination/usr/lib/systemd/user/default.target.wants/omamobile-hero2lte-splash.service"
 for conf in system/plymouth-start.service.d/10-omamobile-hero2lte-graphical.conf \
             system/plymouth-quit.service.d/10-omamobile-retain-splash.conf \
             system.conf.d/10-omamobile-hero2lte-splash.conf \

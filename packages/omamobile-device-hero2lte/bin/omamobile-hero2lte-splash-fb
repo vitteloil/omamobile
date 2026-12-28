@@ -1,0 +1,9 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Put the init's boot logo back on the plain framebuffer, under Plymouth and
+# until Hyprland's first frame. The console is emptied first: fbcon would
+# write its old text over the picture the next time it redraws.
+picture=/run/omamobile-splash.bgra.gz
+[ -s "$picture" ] || exit 0
+printf '\033[2J\033[?25l\033[999;1H' > /dev/tty1
+zcat "$picture" > /dev/fb0

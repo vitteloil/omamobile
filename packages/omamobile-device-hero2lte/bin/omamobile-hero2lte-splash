@@ -7,7 +7,13 @@ then Hyprland shows black. This draws one still picture on the overlay layer,
 which the session lock covers, and ends once the session is locked. The
 picture is the one the init drew: it leaves it in /run. No toolkit: a GL
 client (imv) took 3.7 s and 245 MB for the same frame, on an idle phone.
+
+It starts with the user's systemd, before Hyprland, so that the picture is
+ready when the compositor is. The shell puts a black cover of its own above
+every layer until it has loaded, once per session: the session marker it
+keeps tells it that this session already had one.
 """
+import glob
 import gzip
 import os
 import socket
@@ -21,6 +27,11 @@ WIDTH, HEIGHT = 1440, 2560
 # With a lock at login (lock-on-start) it ends at the lock; these are the
 # longest it may stay, with that toggle and without.
 LIMIT, LIMIT_NO_LOCK = 90, 40
+COMPOSITOR_WAIT = 60
+# hyprctl takes seconds while the phone is starting, and a new size from
+# Hyprland has to be answered at once: don't ask about the lock too soon or often
+LOCK_CHECK_AFTER, LOCK_CHECK_EVERY = 20, 2
+MARKER = os.path.expanduser("~/.local/state/omarchy/background-intro.session-id")
 TOGGLE = os.path.expanduser("~/.local/state/omarchy/toggles/lock-on-start")
 
 
@@ -73,6 +84,36 @@ class Wayland:
             yield obj, word & 0xFFFF, body
 
 
+def wait_for_hyprland():
+    """Point the environment at the running Hyprland; False if none comes up."""
+    runtime = os.environ["XDG_RUNTIME_DIR"]
+    end = time.monotonic() + COMPOSITOR_WAIT
+    while time.monotonic() < end:
+        # hyprland.lock: the process id, then the Wayland socket's name
+        for lock in glob.glob(f"{runtime}/hypr/*/hyprland.lock"):
+            try:
+                with open(lock) as f:
+                    pid, display = f.read().split()[:2]
+                os.kill(int(pid), 0)
+            except (OSError, ValueError):
+                continue
+            if os.path.exists(f"{runtime}/{display}"):
+                os.environ["WAYLAND_DISPLAY"] = display
+                os.environ["HYPRLAND_INSTANCE_SIGNATURE"] = os.path.basename(os.path.dirname(lock))
+                return True
+        time.sleep(0.1)
+    return False
+
+
+def skip_shell_cover():
+    try:
+        with open(MARKER + ".new", "w") as f:
+            f.write(os.environ["HYPRLAND_INSTANCE_SIGNATURE"] + "\n")
+        os.replace(MARKER + ".new", MARKER)
+    except OSError as error:
+        print(f"omamobile-hero2lte-splash: {error}", file=sys.stderr)
+
+
 def locked():
     try:
         answer = subprocess.run(["hyprctl", "locked"], capture_output=True, text=True, timeout=5)
@@ -87,8 +128,9 @@ def main():
             picture = f.read()
     except OSError:
         return  # booted without the early splash
-    if len(picture) != WIDTH * HEIGHT * 4 or locked():
+    if len(picture) != WIDTH * HEIGHT * 4 or not wait_for_hyprland() or locked():
         return
+    skip_shell_cover()
 
     way = Wayland()
     registry, done = way.new(), way.new()
@@ -131,6 +173,7 @@ def main():
     way.send(layer, 2, struct.pack("<i", -1))  # over the bar's space too
     way.send(surface, 6)
 
+    check = time.monotonic() + LOCK_CHECK_AFTER
     end = time.monotonic() + (LIMIT if os.path.exists(TOGGLE) else LIMIT_NO_LOCK)
     while time.monotonic() < end:
         for obj, opcode, body in way.events(1):
@@ -143,9 +186,11 @@ def main():
                 way.send(surface, 1, uint(buffer, 0, 0))
                 way.send(surface, 2, uint(0, 0, width, height))
                 way.send(surface, 6)
-        if locked():
-            time.sleep(2)  # the lock's own first frame is slow too
-            return
+        if time.monotonic() >= check:
+            if locked():
+                time.sleep(2)  # the lock's own first frame is slow too
+                return
+            check = time.monotonic() + LOCK_CHECK_EVERY
 
 
 main()
