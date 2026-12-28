@@ -230,7 +230,9 @@ for guard in "$t/guard" "$t/none"; do
   if [[ $guard == "$t/guard" ]]; then
     grep -q "omarchy-brightness-display off" "$log" && fail "wake guard: a press soon after the wake doesn't turn the screen off"
     grep -q "omarchy-shell lock wake" "$log" || fail "wake guard: that press starts the lock's blank timer again"
-    echo 1 >"$t/run/omamobile-keys/woke-at"; sleep 0.9; keys power-down; keys power-up
+    echo $(( $(date +%s) * 1000 + 3600000 )) >"$t/run/omamobile-keys/woke-at"; : >"$log"; sleep 0.9; keys power-down; keys power-up
+    grep -q "omarchy-brightness-display off" "$log" || fail "wake guard: a clock set back doesn't keep the screen on"
+    : >"$log"; echo 1 >"$t/run/omamobile-keys/woke-at"; sleep 0.9; keys power-down; keys power-up
   fi
   grep -q "omarchy-brightness-display off" "$log" || fail "no wake guard, or a later press: the screen goes off"
 done

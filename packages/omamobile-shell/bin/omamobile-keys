@@ -397,7 +397,7 @@ short_press() {
   # locking and powering the panel off, read the screen as on and saved a
   # brightness of 0, which left the phone dark on the next wake. A press a
   # few seconds later must still count: it is the wake.
-  local now last
+  local now last woke
   now=$1; last=$(cat "$state/last-press" 2>/dev/null || echo 0)
   echo "$now" >"$state/last-press"
   (( now - last < 800 )) && return 0
@@ -410,8 +410,9 @@ short_press() {
     if screen_off; then
       echo "$1" >"$state/woke-at"
       wake_locked
-    elif (( $1 - $(cat "$state/woke-at" 2>/dev/null || echo 0) < wake_guard )); then
-      # The screen is still coming on from the press before: keep it on.
+    elif woke=$(cat "$state/woke-at" 2>/dev/null || echo 0); (( $1 >= woke && $1 - woke < wake_guard )); then
+      # The screen is still coming on from the press before: keep it on. A
+      # wake later than now means the clock was set back: not a recent one.
       omarchy-shell lock wake >/dev/null 2>&1
     else
       lock_dark
