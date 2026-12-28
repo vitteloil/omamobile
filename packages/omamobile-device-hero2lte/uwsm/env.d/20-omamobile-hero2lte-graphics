@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: MIT
 # Render on the Mali-T880 when panfrost is loaded, with llvmpipe otherwise.
-# The screen is simpledrm's card; the GPU's card has no display.
+# The screen is simpledrm's card, or the display driver's, which replaces it;
+# the GPU's card has no display.
 hero2lte_drm=${HERO2LTE_DRM:-/sys/class/drm}
 hero2lte_gpu=
 for hero2lte_card in "$hero2lte_drm"/card[0-9] "$hero2lte_drm"/renderD128; do
   case "$(readlink -f "$hero2lte_card/device/driver" 2>/dev/null)" in
-    */simple-framebuffer) export AQ_DRM_DEVICES="/dev/dri/${hero2lte_card##*/}" ;;
+    */simple-framebuffer|*/exynos-drm) export AQ_DRM_DEVICES="/dev/dri/${hero2lte_card##*/}" ;;
     */panfrost) hero2lte_gpu=1 ;;
   esac
 done

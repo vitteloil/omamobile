@@ -54,6 +54,11 @@ for gpu in '' panfrost; do
   got=$(HERO2LTE_DRM=$drm sh -euc '. "$1"; echo "$AQ_DRM_DEVICES ${LIBGL_ALWAYS_SOFTWARE:-gpu}"' sh "$tmp/root/usr/share/uwsm/env.d/20-omamobile-hero2lte-graphics")
   [[ $got == "/dev/dri/$card $want" ]]
 done
+# the display driver's card instead of simpledrm's
+drm=$tmp/drmreal; mkdir -p "$drm"/{card1,card2,renderD128}/device "$tmp/drivers/exynos-drm"
+ln -s "$tmp/drivers/panfrost" "$drm/card1/device/driver"; ln -s "$tmp/drivers/exynos-drm" "$drm/card2/device/driver"
+[[ $(HERO2LTE_DRM=$drm sh -euc '. "$1"; echo "$AQ_DRM_DEVICES"' sh "$tmp/root/usr/share/uwsm/env.d/20-omamobile-hero2lte-graphics") == /dev/dri/card2 ]]
+grep -qx "blacklist exynosdrm" "$tmp/root/usr/lib/modprobe.d/omamobile-hero2lte-gpu.conf"
 grep -qx 'wifi.powersave = 3' "$tmp/root/etc/NetworkManager/conf.d/zz-omamobile-wifi-powersave.conf"
 grep -q '^export HYPRLAND_NO_RT=1' "$tmp/root/usr/share/uwsm/env.d/20-omamobile-hero2lte-graphics"
 for key in XF86AppSelect XF86HomePage XF86Back; do
