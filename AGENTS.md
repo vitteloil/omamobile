@@ -5,6 +5,13 @@ Omamobile runs native Omarchy (Arch Linux ARM, Hyprland, Omarchy's packages) on 
 
 **The repositories are public.** Anything you commit, push, or write into a plan, a log excerpt or a screenshot is published.
 
+**Galaxy S7 / S7 Edge (Exynos 8890), this fork only (don't send this paragraph upstream):** since 2026-12-28 we work with H0R1Z0N. They port the S7 (`herolte`), we port the S7 Edge (`hero2lte`).
+- **Shared work goes through their issue board, <https://github.com/H0R1Z0N/linux-omamobile/issues>.** Read it before you start on anything common to both phones (the `exynos8890` SoC, or a chip both have): someone may already have it. One issue per job, assigned to whoever takes it, with decisions and test results written there.
+- **Use their board only for what both phones share.** Anything specific to `hero2lte` stays out of it and in our own repositories. `herolte:` issues are H0R1Z0N's; comment there only with something useful to both phones, such as a check on the S7 Edge that the issue asks for.
+- **Everyone keeps their code in their own fork.** Ours is `vitteloil/linux-omamobile` and `vitteloil/omamobile`. Never push to theirs. Share a patch by linking a commit in our fork, and keep H0R1Z0N as the author of the commits we take from them.
+- **Issues, comments and pushes are public:** show the human the text and wait for a yes before you post, assign or push. Never include firmware, NVRAM, a MAC address, a serial number, EFS data or keys.
+- Their settings are for the S7. Check battery, charging, voltage and panel values against Samsung's `hero2lte` files before using them.
+
 ## 1. Safety rules (non-negotiable)
 
 - **Ask the human before every reboot, flash, `push`, overlay boot or irreversible write.** That includes RPMB writes, a first `storageproxyd` run, `devinfo` and anything under `/dev/sd*`. The one exception is `omamobile-fp`'s own start at boot (fingerprint below): its storageproxyd runs by default. The phone is real hardware with calibration data that can't be replaced, and a human has to be ready to recover it.
