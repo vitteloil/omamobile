@@ -1,0 +1,36 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# The Galaxy S7 Edge's USB watchdog in Arch, against a fake host (no phone)
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+fail() { printf 'not ok - %s\n' "$1" >&2; exit 1; }
+pass() { printf 'ok - %s\n' "$1"; }
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+sed "s#/sys/#$t/sys/#g" device/hero2lte/bringup/root/usr/bin/omamobile-hero2lte-usb-watch > "$t/watch"
+
+# run SECONDS HOST STATE ERRORS: HOST is ok, dead, back:N (answers after N
+# reconnections) or lost:S (answers until second S); ERRORS is up or flat
+run() {
+  rm -rf "$t/sys"; mkdir -p "$t"/sys/class/{udc/u.usb,net/usb0/statistics}
+  echo "$3" > "$t/sys/class/udc/u.usb/state"; echo 0 > "$t/clock"; : > "$t/n"
+  echo 900 > "$t/sys/class/net/usb0/statistics/rx_errors"; : > "$t/sys/class/udc/u.usb/soft_connect"
+  END=$1 HOST=$2 ERRORS=$4 T=$t bash -c '
+    now() { cat $T/clock; }
+    sleep() { local c=$(($(now) + $1)); echo $c > $T/clock; ((c < END)) || exit 0
+      [[ $ERRORS != up ]] || echo $((900 + c)) > $T/sys/class/net/usb0/statistics/rx_errors; }
+    arping() { local n; n=$(grep -c reconnecting $T/n || :)
+      case $HOST in ok) return 0;; back:*) ((n >= ${HOST#back:}));; lost:*) (($(now) < ${HOST#lost:}));; *) return 1;; esac; }
+    exec > $T/n 2>&1; . $T/watch' || { cat "$t/n"; fail "the watchdog runs"; }
+}
+count() { grep -c reconnecting "$t/n" || true; }
+
+run 900 ok configured up;          [[ $(count) == 0 ]] || fail "a host that answers is left alone"
+run 900 dead configured flat;      [[ $(count) == 0 ]] || fail "a host with another address is left alone"
+run 900 dead 'not attached' up;    [[ $(count) == 0 ]] || fail "no cable, nothing to do"
+pass "a working, foreign or missing host is left alone"
+run 22 dead configured up;         [[ $(count) == 1 ]] || { cat "$t/n"; fail "a dead link is reconnected within 22 s"; }
+[[ $(cat "$t/sys/class/udc/u.usb/soft_connect") == connect ]] || fail "it is connected again"
+run 900 back:2 configured up;      [[ $(count) == 2 ]] && grep -q 'back after 2' "$t/n" || { cat "$t/n"; fail "it stops once the link is back"; }
+run 900 lost:200 configured flat;  (($(count) >= 1 && $(count) <= 5)) || fail "a link that dies later is reconnected too"
+run 3000 dead configured up;       [[ $(count) == 5 ]] || fail "it gives up after five tries (got $(count))"
+pass "a dead link is reconnected, and not forever"

@@ -1,0 +1,38 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# On some boots the USB link comes up but the phone receives garbage: the host
+# sees it, and nothing gets through. Connecting again cures it, so do that when
+#   - the host does not answer ARP, and
+#   - reception errors go up, or the host did answer before.
+# Another host address, or no cable, is left alone.
+set -uo pipefail
+host=${OMAMOBILE_USB_HOST:-172.16.42.2} net=/sys/class/net/usb0/statistics
+tries=0 bad=0 good=0 answered=0 last=0
+errors() { local n=0; read -r n 2>/dev/null < $net/rx_errors; echo "${n:-0}"; }
+state() { cat /sys/class/udc/*/state 2>/dev/null; }
+
+last=$(errors)
+while :; do
+  # quick while the link is new or broken, rare once it works or is unplugged
+  if ((good >= 12)); then sleep 30; else sleep 5; fi
+  if [[ $(state) != configured ]]; then
+    tries=0 bad=0 answered=0 good=12 last=$(errors)
+    continue
+  fi
+  if arping -q -c 1 -w 1 -I usb0 "$host" >/dev/null 2>&1; then
+    ((tries == 0)) || echo "USB link back after $tries reconnections"
+    tries=0 bad=0 answered=1 good=$((good + 1)) last=$(errors)
+    continue
+  fi
+  now=$(errors)
+  if ((now > last || answered)); then bad=$((bad + 1)); fi
+  good=0 last=$now
+  ((bad >= 3)) || continue
+  # a host that stays silent has another reason: stop until it changes
+  ((tries < 5)) || { answered=0; continue; }
+  tries=$((tries + 1)) bad=0
+  echo "USB link up but dead ($now reception errors), reconnecting, try $tries"
+  for c in /sys/class/udc/*/soft_connect; do
+    echo disconnect > "$c"; sleep 2; echo connect > "$c"
+  done
+done

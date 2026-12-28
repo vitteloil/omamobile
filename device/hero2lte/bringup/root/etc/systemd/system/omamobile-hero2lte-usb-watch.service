@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Reconnect a USB link that came up dead
+After=systemd-networkd.service
+
+[Service]
+ExecStart=/usr/bin/omamobile-hero2lte-usb-watch
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
