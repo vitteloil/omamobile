@@ -1191,7 +1191,9 @@ Item {
   PanelWindow {
     id: surface
 
-    screen: Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
+    // the screen in use, like the app drawer
+    screen: Quickshell.screens.find(s => Hyprland.focusedMonitor && s.name === Hyprland.focusedMonitor.name)
+      || (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null)
     anchors { top: true; bottom: true; left: true; right: true }
     // Normal: between the bar and the dock, which reserve their space.
     exclusionMode: ExclusionMode.Normal

@@ -86,7 +86,10 @@ Item {
   // screen's shorter side, more of the same width on its side (TOUCH-PLAN
   // 2.4), so the icons keep their size.
   // The screen (the offscreen renders put a stand-in here).
-  property var screenInfo: Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
+  // The one in use: with a second screen (a remote desktop, a monitor) the
+  // drawer follows the focus, or it would open on the phone.
+  property var screenInfo: Quickshell.screens.find(s => Hyprland.focusedMonitor && s.name === Hyprland.focusedMonitor.name)
+      || (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null)
   function drawerColumns(gridWidth) {
     var shortSide = screenInfo && screenInfo.width > 0 && screenInfo.height > 0 ? Math.min(screenInfo.width, screenInfo.height) : 0
     return LauncherModel.drawerColumns(columns, gridWidth, shortSide, Style.spacing.lg)
@@ -741,6 +744,7 @@ Item {
 
   PanelWindow {
     id: drawer
+    screen: root.screenInfo
 
     // Mapped for the life of the shell. Mapped on each open, a new layer
     // surface's first frames drew before the output's scale and the slide
