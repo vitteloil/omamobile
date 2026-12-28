@@ -1,0 +1,70 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Wi-Fi in a bring-up initramfs (no phone): packed only from
+# OMAMOBILE_WIFI_DIR and never into a release, loaded in order on its own
+# board, and left out for one boot after a boot that died loading it.
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+fail() { printf 'not ok - %s\n' "$1" >&2; exit 1; }
+pass() { printf 'ok - %s\n' "$1"; }
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+
+pack() {
+  ( die() { echo "die: $*"; exit 1; }
+    say() { echo "say: $*"; }
+    ROOT=$PWD
+    eval "$(sed -n '/^pack_initramfs_modules() {$/,/^}$/p; /^pack_initramfs_wifi() {$/,/^}$/p' bin/omamobile)"
+    pack_initramfs_wifi "$@" ) > "$t/log" 2>&1
+}
+mkdir -p "$t"/{mods/kernel,stage,wifi/firmware/brcm}
+touch "$t"/mods/kernel/{cfg80211,brcmfmac}.ko "$t/wifi/firmware/brcm/a.bin"
+pack "$t/stage" "$t/mods" "$t/wifi" && fail "a missing module list stops the build"
+printf 'cfg80211\nbrcmfmac\n' > "$t/wifi/modules"
+pack "$t/stage" "$t/mods" "$t/wifi" || { cat "$t/log"; fail "packs"; }
+[[ $(tr '\n' ' ' < "$t/stage/lib/modules/wifi/order") == "cfg80211 brcmfmac " && -e $t/stage/lib/firmware/brcm/a.bin && -x $t/stage/usr/bin/wifi-connect ]] ||
+  fail "modules in order, firmware and wifi-connect are packed"
+echo nothere >> "$t/wifi/modules"
+pack "$t/stage2" "$t/mods" "$t/wifi" && fail "a missing module stops the build"
+OMAMOBILE_WIFI_DIR=$t/wifi DEVICE=cheetah bin/omamobile initramfs --release > "$t/log" 2>&1 && fail "a release refuses it"
+grep -q 'OMAMOBILE_WIFI_DIR is for local bring-up only' "$t/log" || { cat "$t/log"; fail "a release says why"; }
+pass "packed from the directory, never into a release"
+
+sed -n '/^wifi_load() {$/,/^}$/p' initramfs/init | sed -E "s#(^|[^[:alnum:]_])/(sys|run|dev|lib)/#\1$t/r/\2/#g; s#$t/r/dev/null#/dev/null#g" > "$t/fn"
+grep -q '^wifi_load() {' "$t/fn" || fail "init has wifi_load"
+boot() {  # $1: 0 when the board matches, $2: the previous boot's console
+  rm -rf "$t/r"; mkdir -p "$t"/r/{dev,run/pstore-prev,lib/modules/wifi,sys/module/cfg80211,sys/class/net}
+  printf 'cfg80211\npcie-exynos8890\nbrcmfmac\n' > "$t/r/lib/modules/wifi/order"
+  printf '%b' "$2" > "$t/r/run/pstore-prev/console-ramoops-0"
+  : > "$t/out"
+  T=$t M=$1 sh -c 'say() { echo "say $*" >> $T/out; }; sleep() { :; }
+    board_matches() { return $M; }
+    insmod() { echo "insmod ${1##*/}" >> $T/out; case $1 in *brcmfmac*) mkdir $T/r/sys/class/net/wlan0;; esac; }
+    . $T/fn; wifi_load'
+}
+boot 0 'omamobile: ready\n'
+[[ $(grep insmod "$t/out" | tr '\n' ' ') == "insmod pcie-exynos8890.ko insmod brcmfmac.ko " ]] || { cat "$t/out"; fail "loads in order, skipping a loaded module"; }
+grep -q 'say wifi: loaded, run wifi-connect' "$t/out" || fail "says that wlan0 is there"
+boot 1 ''; ! grep -q insmod "$t/out" || fail "another board loads nothing"
+boot 0 'omamobile: wifi: loading\nomamobile: wifi: loaded, run wifi-connect\n'
+grep -q insmod "$t/out" || fail "a previous good boot does not block it"
+boot 0 'omamobile: wifi: loading\nOops\n'
+! grep -q insmod "$t/out" || fail "a boot that died loading is not repeated"
+prev=$(sed -n 's/^say /omamobile: /p' "$t/out"); boot 0 "$prev\n"
+grep -q insmod "$t/out" || fail "the boot after that tries again"
+pass "loads on its own board, and skips one boot after a crash"
+
+# wifi-connect with stand-ins for the radio: the network block, no trace of a
+# refused password, and the address it got
+sed "s#/run/wifi#$t/w#g; s#/sys/class/net#$t/net#g" initramfs/wifi-connect > "$t/connect"
+mkdir -p "$t/net/wlan0" "$t/bin"
+printf '#!/bin/sh\n[ "$1" = -4 ] && echo "    inet 10.0.0.7/24 scope global wlan0"; exit 0\n' > "$t/bin/ip"
+printf '#!/bin/sh\necho CTRL-EVENT-CONNECTED\n' > "$t/bin/wpa_supplicant"
+printf '#!/bin/sh\nexit 0\n' > "$t/bin/udhcpc"; cp "$t/bin/udhcpc" "$t/bin/sleep"; chmod 755 "$t"/bin/*
+join() { printf '%s\n' "$1" | PATH=$t/bin:$PATH sh "$t/connect" 'my net' > "$t/out" 2>&1; }
+join short && fail "a short password is refused"
+[[ ! -e $t/w/wpa.conf ]] || fail "a refused password is not written"
+join 'pass "word" $x' || { cat "$t/out"; fail "joins"; }
+[[ $(cat "$t/w/wpa.conf") == $'network={\n\tssid="my net"\n\tpsk="pass "word" $x"\n}' && $(stat -c %a "$t/w/wpa.conf") == 600 ]] || { cat "$t/w/wpa.conf"; fail "writes the network block for root only"; }
+grep -q 'Connected: ssh root@10.0.0.7' "$t/out" || fail "prints the address"
+! grep -q 'pass "word"' "$t/out" || fail "never prints the password"
+pass "wifi-connect writes the network block and hides the password"

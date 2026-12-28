@@ -729,6 +729,23 @@ pack_initramfs_modules() {
   done
 }
 
+# OMAMOBILE_WIFI_DIR, local bring-up only: Wi-Fi in the initramfs $1 with the
+# modules under $2, so a phone without an Arch root can be reached without
+# USB. The directory $3 holds "modules" (names in load order) and "firmware/"
+# (as under /lib/firmware). That firmware is the phone owner's copy, which is
+# why it comes from outside the tree and never goes into a release.
+pack_initramfs_wifi() {
+  local stage=$1 mdir=$2 dir=$3 names
+  [[ -s $dir/modules ]] || die "OMAMOBILE_WIFI_DIR: no module list $dir/modules"
+  [[ -d $dir/firmware ]] || die "OMAMOBILE_WIFI_DIR: no $dir/firmware"
+  names=$(tr '\n' ' ' < "$dir/modules")
+  # shellcheck disable=SC2086  # a list of plain module names, checked there
+  pack_initramfs_modules "$stage/lib/modules/wifi" "$mdir" $names
+  mkdir -p "$stage/lib/firmware"
+  cp -r "$dir/firmware/." "$stage/lib/firmware/"
+  install -Dm755 "$ROOT/initramfs/wifi-connect" "$stage/usr/bin/wifi-connect"
+}
+
 # Alpine package $1 unpacked into $2 (tar options after them), or what tar
 # said and a failure. GNU tar warns once per file about the pax keyword in
 # Alpine's packages (APK-TOOLS.checksum.SHA1), so its output is shown only
@@ -771,6 +788,8 @@ cmd_initramfs() {
     [[ ${DEV_INITRAMFS_USB_RECOVERY:-yes} != no ]] ||
       die "INITRAMFS_USB_RECOVERY=no is for local bring-up only, not --release"
   fi
+  [[ -z ${OMAMOBILE_WIFI_DIR:-} ]] || ((release == 0)) ||
+    die "OMAMOBILE_WIFI_DIR is for local bring-up only, not --release"
   if [[ -n ${OMAMOBILE_NFSROOT:-} ]]; then
     ((release == 0)) || die "OMAMOBILE_NFSROOT is for local bring-up only, not --release"
     [[ $OMAMOBILE_NFSROOT =~ ^[A-Za-z0-9.-]+:/[A-Za-z0-9._/-]+$ && $OMAMOBILE_NFSROOT != *..* && $OMAMOBILE_NFSROOT != *//* ]] ||
@@ -800,7 +819,8 @@ cmd_initramfs() {
   local apk apks
   # e2fsprogs-extra: resize2fs and dumpe2fs, to grow a freshly flashed root
   # to the whole userdata partition on its first boot (init, boot_arch)
-  apks=$(python3 -I "$ROOT/tools/alpine-fetch.py" "$ver" "$dl/apks" dropbear kexec-tools e2fsprogs e2fsprogs-extra) ||
+  # shellcheck disable=SC2086  # wpa_supplicant only with OMAMOBILE_WIFI_DIR
+  apks=$(python3 -I "$ROOT/tools/alpine-fetch.py" "$ver" "$dl/apks" dropbear kexec-tools e2fsprogs e2fsprogs-extra ${OMAMOBILE_WIFI_DIR:+wpa_supplicant wireless-regdb iw}) ||
     die "tools/alpine-fetch.py failed for the initramfs's packages"
   for apk in $apks; do
     unpack_apk "$apk" "$stage" --exclude='.PKGINFO' --exclude='.SIGN.*' --exclude='.*.sh' ||
@@ -842,15 +862,21 @@ cmd_initramfs() {
   # order), from this kernel build's modules_install: the directory of this
   # build's release, never an older one left in modules-staging
   local mdir rel
-  if [[ -n ${DEV_INITRAMFS_MODULES:-} ]]; then
+  if [[ -n ${DEV_INITRAMFS_MODULES:-}${OMAMOBILE_WIFI_DIR:-} ]]; then
     rel=$(cat "$KERNEL_OUT/include/config/kernel.release" 2>/dev/null) ||
       die "INITRAMFS_MODULES needs a kernel build: omamobile kernel"
     mdir=$KERNEL_OUT/modules-staging/lib/modules/$rel
     [[ -d $mdir ]] || die "INITRAMFS_MODULES needs this build's modules ($rel): omamobile modules"
-    # shellcheck disable=SC2086  # a list of plain module names, checked there
-    pack_initramfs_modules "$stage/lib/modules/omamobile" "$mdir" $DEV_INITRAMFS_MODULES
+    if [[ -n ${DEV_INITRAMFS_MODULES:-} ]]; then
+      # shellcheck disable=SC2086  # a list of plain module names, checked there
+      pack_initramfs_modules "$stage/lib/modules/omamobile" "$mdir" $DEV_INITRAMFS_MODULES
+      say "Initramfs modules ($rel): $DEV_INITRAMFS_MODULES"
+    fi
+    if [[ -n ${OMAMOBILE_WIFI_DIR:-} ]]; then
+      pack_initramfs_wifi "$stage" "$mdir" "$OMAMOBILE_WIFI_DIR"
+      say "Initramfs Wi-Fi ($rel): from $OMAMOBILE_WIFI_DIR"
+    fi
     echo "$rel" > "$KERNEL_OUT/initramfs.release"
-    say "Initramfs modules ($rel): $DEV_INITRAMFS_MODULES"
   fi
 
   # Boot logo, drawn by init straight onto the framebuffer until Plymouth
@@ -1001,7 +1027,8 @@ cmd_images() {
   [[ -f "$KERNEL_OUT/initramfs.cpio.lz4" ]] || die "build the initramfs first: omamobile initramfs"
   # The init insmods INITRAMFS_MODULES, which only load into the kernel they
   # were built with: an initramfs from an older build loses them silently.
-  if [[ -n ${DEV_INITRAMFS_MODULES:-} ]]; then
+  # The same goes for OMAMOBILE_WIFI_DIR's modules.
+  if [[ -n ${DEV_INITRAMFS_MODULES:-} || -d $KERNEL_OUT/initramfs/lib/modules/wifi ]]; then
     [[ $(cat "$KERNEL_OUT/initramfs.release" 2>/dev/null) == "$(cat "$KERNEL_OUT/include/config/kernel.release")" ]] ||
       die "the initramfs modules are not from this kernel build: omamobile modules && omamobile initramfs"
   fi

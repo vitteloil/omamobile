@@ -1,0 +1,45 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Bring-up only: join a WPA2 network from the initramfs. Usage:
+#   wifi-connect [SSID]
+# It asks for the password, which stays in RAM (/run) until the next reboot.
+umask 077
+run=/run/wifi; mkdir -p $run; cd $run || exit 1
+[ -d /sys/class/net/wlan0 ] || { echo "No wlan0: see dmesg | grep -iE 'wifi|brcm|pcie'"; exit 1; }
+ssid=${1:-}
+[ -n "$ssid" ] || { printf 'Network name: '; IFS= read -r ssid; }
+printf 'Password for %s (hidden): ' "$ssid"
+stty -echo 2>/dev/null; IFS= read -r pass; stty echo 2>/dev/null; echo
+# wpa_passphrase wants a terminal, so write the network block here
+[ ${#pass} -ge 8 ] && [ ${#pass} -le 63 ] || { echo "Not a WPA2 password (8 to 63 characters)."; exit 1; }
+printf 'network={\n\tssid="%s"\n\tpsk="%s"\n}\n' "$ssid" "$pass" > wpa.conf
+unset pass
+for p in dhcp wpa; do [ -f $p.pid ] && kill "$(cat $p.pid)" 2>/dev/null; rm -f $p.pid; done
+sleep 1
+ip link set wlan0 up
+wpa_supplicant -Dnl80211 -iwlan0 -c wpa.conf > wpa.log 2>&1 &
+echo $! > wpa.pid
+i=0
+until grep -q CTRL-EVENT-CONNECTED wpa.log; do
+  i=$((i + 1))
+  if [ $i -gt 25 ]; then
+    echo "Not connected:"
+    grep -oE 'WRONG_KEY|ASSOC-REJECT.*|NETWORK-NOT-FOUND' wpa.log | sort | uniq -c
+    kill "$(cat wpa.pid)"; rm -f wpa.pid wpa.conf
+    exit 1
+  fi
+  sleep 1
+done
+# Address and default route of wlan0 only: the USB link stays as it is
+cat > dhcp.sh <<'D'
+#!/bin/sh
+case $1 in bound|renew)
+  ip addr flush dev wlan0; ip addr add "$ip/${mask:-24}" dev wlan0
+  [ -z "$router" ] || ip route replace default via "${router%% *}" dev wlan0 ;;
+esac
+D
+chmod 700 dhcp.sh
+udhcpc -i wlan0 -s $run/dhcp.sh -p $run/dhcp.pid -t 8 -n -S > /dev/null 2>&1
+addr=$(ip -4 addr show wlan0 | sed -n 's/.*inet \([0-9.]*\).*/\1/p')
+[ -n "$addr" ] || { echo "Connected, but no address from DHCP."; exit 1; }
+echo "Connected: ssh root@$addr"

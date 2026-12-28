@@ -567,6 +567,31 @@ usb_watch() {
 }
 [ -f /etc/omamobile-usb-rndis ] && usb_watch &
 
+# Wi-Fi modules, local bring-up only (packed from OMAMOBILE_WIFI_DIR). Loaded
+# well after the USB link, so ssh over the cable comes first. If the previous
+# boot died while loading them, this boot leaves them out: a crash must not
+# become a boot loop without ssh. wifi-connect then joins a network.
+wifi_load() {
+  local m f i
+  [ -s /lib/modules/wifi/order ] || return 0
+  board_matches "wifi modules" || return 0
+  sleep 20
+  for f in /run/pstore-prev/*; do
+    [ "$(grep -ao 'wifi: load[a-z]*' "$f" 2>/dev/null | tail -n 1)" = "wifi: loading" ] || continue
+    say "wifi: left out, the previous boot died while loading it"
+    return 0
+  done
+  echo "wifi: loading" > /dev/pmsg0
+  say "wifi: loading"
+  while read -r m; do
+    [ -d "/sys/module/$(echo "$m" | tr - _)" ] || insmod "/lib/modules/wifi/$m.ko" || say "wifi: insmod $m failed"
+  done < /lib/modules/wifi/order
+  for i in $(seq 1 10); do [ -d /sys/class/net/wlan0 ] && break; sleep 1; done
+  echo "wifi: loaded" > /dev/pmsg0
+  if [ -d /sys/class/net/wlan0 ]; then say "wifi: loaded, run wifi-connect"; else say "wifi: loaded, but no wlan0"; fi
+}
+wifi_load &
+
 # Self-recovery for bring-up: if the host never configures the USB gadget,
 # show why on screen, then crash so the phone falls back to stock Android.
 if [ "$(cat /etc/omamobile-usb-recovery 2>/dev/null)" != no ]; then
