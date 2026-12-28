@@ -28,6 +28,7 @@ grep -qx 'OMAMOBILE_LOCK_BLANK_MS=[0-9]*' "$tmp/root/usr/lib/omamobile/shell-env
 grep -q 'KeepConfiguration=yes' "$tmp/root/usr/lib/systemd/network/20-usb-gadget.network"
 grep -q 'unmanaged-devices=interface-name:usb0' "$tmp/root/usr/lib/NetworkManager/conf.d/10-omamobile-usb.conf"
 grep -q 'LIBGL_ALWAYS_SOFTWARE=1' "$tmp/root/usr/share/uwsm/env.d/20-omamobile-hero2lte-graphics"
+grep -q '^export HYPRLAND_NO_RT=1' "$tmp/root/usr/share/uwsm/env.d/20-omamobile-hero2lte-graphics"
 grep -q 'scale = 3' "$tmp/root/usr/share/omamobile/hypr/device.lua"
 for unit in systemd-firstboot.service omamobile-boot-success.service \
             omamobile-mmd.service neard.service omamobile-nfc-open.service; do

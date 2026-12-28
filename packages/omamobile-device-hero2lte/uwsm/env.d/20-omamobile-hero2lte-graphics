@@ -9,3 +9,6 @@ unset QSG_RHI_BACKEND
 export LP_NUM_THREADS=4
 # No screen reader on the phone: skip the AT-SPI bridge in GTK/Chromium.
 export NO_AT_BRIDGE=1
+# Without a GPU one frame can take over 0.2 s of CPU time, and the kernel kills
+# a real-time process (rtkit's RLIMIT_RTTIME) for that: the whole session goes.
+export HYPRLAND_NO_RT=1
