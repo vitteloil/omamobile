@@ -30,6 +30,17 @@ grep -qx 'kernel.panic = [1-9][0-9]*' "$crash"
 grep -qx 'kernel.panic_on_oops = 1' "$crash"
 grep -qx 'kernel.panic_on_rcu_stall = 1' "$crash"
 grep -qx 'RuntimeWatchdogSec=30s' "$tmp/root/usr/lib/systemd/system.conf.d/20-omamobile-hero2lte-watchdog.conf"
+[[ $(grep -v '^#' "$tmp/root/usr/lib/systemd/system/service.d/10-omamobile-hero2lte-sleep-watchdog.conf") == $'[Service]\nWatchdogSec=0' ]]
+# the stall check is off for the sleep, comes back after it, and stays off if it was off before
+hook=$tmp/root/usr/lib/systemd/system-sleep/omamobile-hero2lte-rcu-stall
+[[ -x $hook ]]; bash -n "$hook"
+rcu=$tmp/rcu; mkdir -p "$rcu/run" "$rcu/sys/module/rcupdate/parameters"; sup=$rcu/sys/module/rcupdate/parameters/rcu_cpu_stall_suppress
+printf '#!/bin/bash\nwhile [[ $1 == --* ]]; do shift; done\nexec "$@"\n' >"$tmp/run-now"; chmod +x "$tmp/run-now"
+rcuhook() { HERO2LTE_ROOT=$rcu HERO2LTE_SYSTEMD_RUN=$tmp/run-now "$hook" "$1" suspend; }
+echo 0 >"$sup"; rcuhook pre; [[ $(<"$sup") == 1 ]]
+rcuhook pre; [[ $(<"$sup") == 1 ]] # a second sleep before the check came back
+rcuhook post; [[ $(<"$sup") == 0 && ! -e $rcu/run/omamobile-rcu-stall-suppressed ]]
+echo 1 >"$sup"; rcuhook pre; rcuhook post; [[ $(<"$sup") == 1 ]]
 bash -n "$tmp/root/usr/bin/omamobile-bt-addr"
 grep -q "debugfs -R 'cat /bluetooth/bt_addr'" "$tmp/root/usr/bin/omamobile-bt-addr"
 ! grep -qE 'debugfs.* -w|mount ' "$tmp/root/usr/bin/omamobile-bt-addr"

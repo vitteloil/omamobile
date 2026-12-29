@@ -1,0 +1,27 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# systemd-sleep hook: no RCU stall check during the sleep. CPU0 keeps the clock
+# running while the other CPUs are stopped in s2idle, so a grace period that is
+# open at that time looks like a stall. With panic_on_rcu_stall that false
+# alarm restarted the phone at the end of a 17 minute sleep (2026-12-29).
+# The check comes back 30 s after the wake, once that grace period is over.
+# A sleep written straight to /sys/power/state skips this hook.
+# HERO2LTE_ROOT and HERO2LTE_SYSTEMD_RUN: for the package tests.
+f=${HERO2LTE_ROOT:-}/sys/module/rcupdate/parameters/rcu_cpu_stall_suppress
+note=${HERO2LTE_ROOT:-}/run/omamobile-rcu-stall-suppressed
+unit=omamobile-hero2lte-rcu-stall
+[[ -e $f ]] || exit 0
+case ${1:-} in
+  pre)
+    [[ -n ${HERO2LTE_ROOT:-} ]] || systemctl stop "$unit.timer" 2>/dev/null
+    # already off by hand: leave it off after the sleep too
+    [[ $(<"$f") == 0 || -e $note ]] || exit 0
+    echo 1 >"$f" && : >"$note"
+    ;;
+  post)
+    [[ -e $note ]] || exit 0
+    ${HERO2LTE_SYSTEMD_RUN:-systemd-run} --quiet --collect --unit="$unit" --on-active=30s --timer-property=AccuracySec=1s \
+      /bin/sh -c "echo 0 >'$f'; rm -f '$note'"
+    ;;
+esac
+exit 0

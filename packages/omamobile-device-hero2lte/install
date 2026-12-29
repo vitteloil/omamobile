@@ -46,9 +46,12 @@ for conf in system/plymouth-start.service.d/10-omamobile-hero2lte-graphical.conf
             system/plymouth-quit.service.d/10-omamobile-retain-splash.conf \
             system.conf.d/10-omamobile-hero2lte-splash.conf \
             system.conf.d/20-omamobile-hero2lte-watchdog.conf \
+            system/service.d/10-omamobile-hero2lte-sleep-watchdog.conf \
             user/voxtype.service.d/10-omamobile-hero2lte.conf; do
   install -Dm644 "vendor/systemd/$conf" "$destination/usr/lib/systemd/$conf"
 done
+install -Dm755 vendor/systemd/system-sleep/omamobile-hero2lte-rcu-stall \
+  "$destination/usr/lib/systemd/system-sleep/omamobile-hero2lte-rcu-stall"
 install -Dm644 vendor/omamobile/shell-env.d/20-hero2lte.conf \
   "$destination/usr/lib/omamobile/shell-env.d/20-hero2lte.conf"
 install -Dm644 vendor/omamobile/keys-wake-guard-ms "$destination/usr/lib/omamobile/keys-wake-guard-ms"
