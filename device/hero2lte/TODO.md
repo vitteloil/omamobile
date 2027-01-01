@@ -10,8 +10,12 @@ Keep this fork's coordination notes out of upstream PRs.
   Six successes, zero failures. See [results](NOTES.md#build-and-test-results).
 - [x] Battery test on 2027-01-01. Screen-off idle 319 mA, s2idle 199 mA.
   RTC wake succeeded on battery (7/7 overall). See [measurements](NOTES.md#build-and-test-results).
-- [ ] **Next** — investigate residual s2idle drain. Repeat with matched Wi-Fi
-  state, reverse the order and measure a longer interval before estimating runtime.
+- [x] Traced CPU idle and ran four battery cycles. 12 successful wakes overall.
+  217 mA at 234/1248 MHz, about 176 mA at 234/208 MHz. Limits restored.
+- [ ] **Next** — validate the local opp-suspend candidate on the development
+  kernel after approval. Repeat longer runs at fixed suspend frequencies.
+  Isolate Wi-Fi/PCIe power first, then investigate DRAM and SoC retention.
+  Do not disable shared clocks or change live memory PLLs to test a guess.
 - [ ] Repeat sleep cycles and verify Wi-Fi and USB recovery. Check service
   watchdog policy and RCU workaround before proposing general use.
 - [ ] Verify desktop brightness on the native panel, power-key wake and GPU

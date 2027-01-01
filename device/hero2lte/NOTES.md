@@ -97,6 +97,33 @@ detection resumed. Current fell by 37.7% in this single sequential comparison.
 Awake samples were taken once per minute, sleep samples only at the boundaries.
 Radio state and temperature can affect this result. No runtime extrapolation.
 
+### 2027-01-01 — Suspend frequencies on development kernel 134ab6009
+
+One USB trace recorded 65.7 s in machine_suspend. CPUs 1–7 each logged
+65.7 s of s2idle residency. CPU0 has its PSCI state disabled. It spent
+67.58 s of the 68 s observation in WFI. The two clusters retained 962
+and 520 MHz as their cpufreq settings. This is not a measurement of busy
+cycles. The device tree has no opp-suspend, so cpufreq-dt stops the
+governors without requesting a specific operating point.
+
+Four battery runs, display disabled, RTC wake on IRQ 49. Temporary scaling
+maxima only in B, restored on wake. QH deltas include the entry transition.
+Frequencies are the dominant policy states in time_in_state, little/big.
+
+| Run | MHz | Seconds | QH drop (mAh) | Mean (mA) |
+|---|---|---:|---:|---:|
+| A1 normal | 234/1248 | 307 | 18.5 | 216.9 |
+| B1 capped | 234/208 | 307 | 15 | 175.9 |
+| B2 capped | 234/208 | 308 | 15 | 175.3 |
+| A2 normal | 234/208 | 307 | 15 | 175.9 |
+
+Only A1 retained the higher big-cluster setting. A2 matched the capped runs.
+The 41 mA spread is not a guaranteed saving. The battery cooled from 30.1
+to 28.2 °C. These runs do not isolate the remaining steady draw.
+A candidate with opp-suspend at 234/208 MHz compiled and passed targeted
+OPP schema validation. Only these two flags changed in the decoded DTB.
+The phone still runs the original kernel. No direct clock or rail changes.
+
 ### 2027-01-01 — Minimal Edge branch b3e7dd889
 
 Built 22 Exynos DTs with W=1 and dtbs_check without new warnings. Samsung
