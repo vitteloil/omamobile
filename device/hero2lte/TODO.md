@@ -37,13 +37,18 @@ Keep this fork's coordination notes out of upstream PRs.
 - [x] Establish DISP0 Q-channel and gate ownership, the verified
   power-up path and active PLL lock-loss recovery on 39f3f74b7. See
   [DISP0 power-up and PLL restarts](PORT-PLAN.md#disp0-power-up-and-active-pll-restarts).
-  Host simulation only, including the entry-side gap below.
+  Host simulation only.
+- [x] Implement the entry-side Q-channel parking, resolve the vendor
+  mux bit 27 as CAL's oscillator marker on a4708d729, and pin the
+  SYS_SLEEP evidence for sequencer-owned DISP0 power-down, MIF
+  retention and internal wake masks. See
+  [entry parking and table evidence](PORT-PLAN.md#entry-parking-and-sys_sleep-table-evidence).
+  Host simulation only.
 - [ ] Verify actual DISP0 power-up, link timing and first frame on the
-  phone after a deep wake, and implement the entry-side Q-channel
-  parking (disp0_prev equivalent; the vendor mux bit-27 writes are
-  still unverified).
-- [ ] Find PMU or firmware evidence for DREX self-refresh and verify
-  internal wake routing. Keep deep disabled until
+  phone after a deep wake.
+- [ ] Confirm the inferred MEMORY_MIF_TOP and CENTRAL_SEQ_MIF_OPTION
+  bit meanings with PMU status readback across a real deep wake.
+  Keep deep disabled until
   [the retention and recovery gates](PORT-PLAN.md#before-attempting-deep-sleep) pass.
 - [ ] Prototype PCIe suspend/resume with error recovery on a separate development
   branch. Test link training, Wi-Fi reconnect and energy including transitions.

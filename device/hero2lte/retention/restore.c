@@ -39,6 +39,9 @@ static unsigned *recover;
 static int attempts, lock_after;
 static unsigned *program[4], values[4], steps, programmed, drop_step;
 static bool no_lock;
+static bool parking;
+static unsigned plog_off[128], plog_val[128];
+static int plog_n, park_fail, park_sneak;
 static unsigned screen[2][0x10000 / 4], access_count[2];
 
 static int regmap_read(struct regmap *map, u32 offset, unsigned *value)
@@ -149,6 +152,17 @@ static void writel(u32 value, void *p)
 {
     if (display)
         check_access(p);
+    if (parking) {
+        assert((uintptr_t)p - (uintptr_t)screen[0] < sizeof(screen[0]));
+        assert(plog_n < (int)ARRAY_SIZE(plog_off));
+        plog_off[plog_n] = (unsigned)((u32 *)p - screen[0]);
+        plog_val[plog_n] = value;
+        if (++plog_n != park_fail)
+            *(u32 *)p = value;
+        if (park_sneak && plog_n == 47)
+            screen[0][park_sneak / 4] &= park_sneak >= 0x2000 ? ~BIT(0) : ~BIT(27);
+        return;
+    }
     if (steps && programmed < steps) {
         assert(p == program[programmed]);
         assert(value == values[programmed]);
@@ -855,6 +869,152 @@ static void power_tests(void)
     puts("PASS: DISP0 power-up ordering, vetoes, timeouts and unlocked-PLL restart");
 }
 
+static void parking_tests(void)
+{
+    /* The vendor disp0_prev(0) order: 20 Q-channel arms, 27 parked muxes. */
+    static const unsigned qch[20] = {
+        QCH_CTRL_AXI_LH_ASYNC_MI_DISP0SFR, QCH_CTRL_CMU_DISP0,
+        QCH_CTRL_PMU_DISP0, QCH_CTRL_SYSREG_DISP0, QCH_CTRL_DECON0,
+        QCH_CTRL_VPP0_G0, QCH_CTRL_VPP0_G1, QCH_CTRL_DSIM0, QCH_CTRL_DSIM1,
+        QCH_CTRL_DSIM2, QCH_CTRL_HDMI, QCH_CTRL_DP, QCH_CTRL_PPMU_DISP0_0,
+        QCH_CTRL_PPMU_DISP0_1, QCH_CTRL_SMMU_DISP0_0, QCH_CTRL_SMMU_DISP0_1,
+        QCH_CTRL_SFW_DISP0_0, QCH_CTRL_SFW_DISP0_1,
+        QCH_CTRL_LH_ASYNC_SI_R_TOP_DISP, QCH_CTRL_LH_ASYNC_SI_TOP_DISP,
+    };
+    static const unsigned mux[27] = {
+        CLK_CON_MUX_DISP_PLL, CLK_CON_MUX_ACLK_DISP0_0_400_USER,
+        CLK_CON_MUX_ACLK_DISP0_1_400_USER,
+        CLK_CON_MUX_SCLK_DISP0_DECON0_ECLK0_USER,
+        CLK_CON_MUX_SCLK_DISP0_DECON0_VCLK0_USER,
+        CLK_CON_MUX_SCLK_DISP0_DECON0_VCLK1_USER,
+        CLK_CON_MUX_SCLK_DISP0_HDMI_AUDIO_USER,
+        CLK_CON_MUX_ACLK_DISP0_1_400_DISP0,
+        CLK_CON_MUX_SCLK_DISP0_DECON0_ECLK0_DISP0,
+        CLK_CON_MUX_SCLK_DISP0_DECON0_VCLK0_DISP0,
+        CLK_CON_MUX_SCLK_DISP0_DECON0_VCLK1_DISP0,
+        CLK_CON_MUX_SCLK_DISP0_HDMI_AUDIO_DISP0,
+        CLK_CON_MUX_PHYCLK_MIPIDPHY0_BITCLKDIV2_USER_DISP0,
+        CLK_CON_MUX_PHYCLK_MIPIDPHY1_BITCLKDIV2_USER_DISP0,
+        CLK_CON_MUX_PHYCLK_MIPIDPHY2_BITCLKDIV2_USER_DISP0,
+        CLK_CON_MUX_PHYCLK_HDMIPHY_PIXEL_CLKO_USER,
+        CLK_CON_MUX_PHYCLK_HDMIPHY_TMDS_CLKO_USER,
+        CLK_CON_MUX_PHYCLK_MIPIDPHY0_RXCLKESC0_USER,
+        CLK_CON_MUX_PHYCLK_MIPIDPHY0_BITCLKDIV8_USER,
+        CLK_CON_MUX_PHYCLK_MIPIDPHY1_RXCLKESC0_USER,
+        CLK_CON_MUX_PHYCLK_MIPIDPHY1_BITCLKDIV8_USER,
+        CLK_CON_MUX_PHYCLK_MIPIDPHY2_RXCLKESC0_USER,
+        CLK_CON_MUX_PHYCLK_MIPIDPHY2_BITCLKDIV8_USER,
+        CLK_CON_MUX_PHYCLK_DPPHY_CH0_TXD_CLK_USER,
+        CLK_CON_MUX_PHYCLK_DPPHY_CH1_TXD_CLK_USER,
+        CLK_CON_MUX_PHYCLK_DPPHY_CH2_TXD_CLK_USER,
+        CLK_CON_MUX_PHYCLK_DPPHY_CH3_TXD_CLK_USER,
+    };
+    static struct samsung_clk_reg_dump d0[ARRAY_SIZE(disp0_clk_regs)];
+    static struct samsung_clk_reg_dump d1[ARRAY_SIZE(disp1_clk_regs)];
+    const unsigned qch0 = 0x000F0000, mux0 = BIT(21) | BIT(12);
+    const unsigned parked = BIT(21) | BIT(27);
+
+    display = board = true;
+    pm_suspend_target_state = PM_SUSPEND_MEM;
+    pmu.status[0] = pmu.status[1] = 15;
+    for (unsigned i = 0; i < ARRAY_SIZE(d0); i++)
+        d0[i].offset = disp0_clk_regs[i];
+    for (unsigned i = 0; i < ARRAY_SIZE(d1); i++)
+        d1[i].offset = disp1_clk_regs[i];
+    caches[0] = (struct samsung_clock_reg_cache){
+        .reg_base = screen[0], .rdump = d0, .rd_num = ARRAY_SIZE(d0),
+        .power_state = exynos8890_disp0_power,
+        .power_on = exynos8890_disp0_power_on,
+        .prepare_sleep = exynos8890_disp0_prepare,
+        .resume_start = exynos8890_disp0_resume_start,
+    };
+    caches[1] = (struct samsung_clock_reg_cache){
+        .reg_base = screen[1], .rdump = d1, .rd_num = ARRAY_SIZE(d1),
+        .power_state = exynos8890_disp1_power,
+    };
+    parking = true;
+
+#define RESET_PARK()                                                        \
+    do {                                                                    \
+        for (unsigned r = 0; r < 20; r++)                                   \
+            screen[0][qch[r] / 4] = qch0;                                   \
+        for (unsigned r = 0; r < 27; r++)                                   \
+            screen[0][mux[r] / 4] = mux0;                                   \
+    } while (0)
+
+    /* Success: 47 verified writes in vendor order and a parked end state. */
+    RESET_PARK();
+    plog_n = 0;
+    park_fail = park_sneak = 0;
+    assert(exynos8890_disp0_prepare(screen[0]) == 0 && plog_n == 47);
+    for (unsigned i = 0; i < 20; i++) {
+        assert(plog_off[i] == qch[i] / 4 && plog_val[i] == (qch0 | 1));
+        assert(screen[0][qch[i] / 4] == (qch0 | 1));
+    }
+    for (unsigned i = 0; i < 27; i++) {
+        assert(plog_off[20 + i] == mux[i] / 4 && plog_val[20 + i] == parked);
+        assert(screen[0][mux[i] / 4] == parked);
+    }
+
+    /* Other boards are left alone. */
+    board = false;
+    plog_n = 0;
+    assert(exynos8890_disp0_prepare(screen[0]) == 0 && !plog_n);
+    board = true;
+
+    /* Any rejected write unwinds every earlier one in reverse order. */
+    for (int f = 1; f <= 47; f++) {
+        RESET_PARK();
+        plog_n = 0;
+        park_fail = f;
+        assert(exynos8890_disp0_prepare(screen[0]) == -EIO && plog_n == 2 * f);
+        for (int u = 0; u < f; u++) {
+            int orig = f - 1 - u;
+            assert(plog_off[f + u] ==
+                   (unsigned)(orig < 20 ? qch[orig] : mux[orig - 20]) / 4);
+            assert(plog_val[f + u] == (unsigned)(orig < 20 ? qch0 : mux0));
+        }
+        for (unsigned i = 0; i < 20; i++)
+            assert(screen[0][qch[i] / 4] == qch0);
+        for (unsigned i = 0; i < 27; i++)
+            assert(screen[0][mux[i] / 4] == mux0);
+        park_fail = 0;
+    }
+
+    /* The recheck catches a silently unparked word and unwinds all 47. */
+    for (int s = 0; s < 2; s++) {
+        RESET_PARK();
+        plog_n = 0;
+        park_sneak = (int)(s ? mux[9] : qch[5]);
+        assert(exynos8890_disp0_prepare(screen[0]) == -EIO && plog_n == 94);
+        for (unsigned i = 0; i < 20; i++)
+            assert(screen[0][qch[i] / 4] == qch0);
+        for (unsigned i = 0; i < 27; i++)
+            assert(screen[0][mux[i] / 4] == mux0);
+        park_sneak = 0;
+    }
+
+    /* The suspend flow runs the hook after the snapshots and vetoes entry. */
+    RESET_PARK();
+    plog_n = 0;
+    park_fail = 12;
+    assert(samsung_clk_suspend(NULL) == -EIO && plog_n == 24);
+    for (unsigned i = 0; i < 20; i++)
+        assert(screen[0][qch[i] / 4] == qch0);
+    for (unsigned i = 0; i < 27; i++)
+        assert(screen[0][mux[i] / 4] == mux0);
+    park_fail = 0;
+    plog_n = 0;
+    assert(!samsung_clk_suspend(NULL) && plog_n == 47);
+    for (unsigned i = 0; i < 20; i++)
+        assert(screen[0][qch[i] / 4] == (qch0 | 1));
+    for (unsigned i = 0; i < 27; i++)
+        assert(screen[0][mux[i] / 4] == parked);
+    parking = false;
+#undef RESET_PARK
+    puts("PASS: 47 DISP0 parking writes in vendor order, 47 unwinds and the recheck");
+}
+
 int main(void)
 {
     for (int state = 0; state <= PM_SUSPEND_MEM; state++) {
@@ -883,6 +1043,7 @@ int main(void)
     full_recovery(false);
     display_tests();
     power_tests();
+    parking_tests();
     recover = delayed = NULL;
     full_recovery(true);
     puts("PASS: nine frequency restores and all 28 dropped programming writes");

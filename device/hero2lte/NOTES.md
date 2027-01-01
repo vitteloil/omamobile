@@ -258,6 +258,23 @@ zeroed poll limit, wrong OPTION register, removed replay hook) were
 all detected. No flash, phone test or deep sleep. See
 [scope and limits](PORT-PLAN.md#disp0-power-up-and-active-pll-restarts).
 
+### 2027-01-01 — Entry parking and SYS_SLEEP evidence, host only
+
+Kernel a4708d729 passed strict checkpatch and a targeted incremental
+ARM64 W=1 build. The host suite passed normally and under ASan/UBSan.
+New source checks pin the kernel parking tables to the vendor
+disp0_prev(0) by name, order and offset, pin the CAL bit-27
+oscillator-marker convention, and pin twenty-two SYS_SLEEP PMU table
+values including the DISP0 power-down and the MIF/DDRPHY retention
+fields. New simulations cover the 47-write parking sequence, all 47
+single-write rejections with their full reverse unwinds, a silently
+unparked word caught by the recheck, the board gate and the hook
+wiring through the suspend flow. Five temporary regressions (swapped
+table order, unverified Q-channel writes, removed recheck, removed
+prepare hook, oscillator marker moved to bit 26) were all detected.
+No flash, phone test or deep sleep. See
+[evidence and limits](PORT-PLAN.md#entry-parking-and-sys_sleep-table-evidence).
+
 ### 2027-01-01 — Minimal Edge branch b3e7dd889
 
 Built 22 Exynos DTs with W=1 and dtbs_check without new warnings. Samsung

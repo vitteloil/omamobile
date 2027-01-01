@@ -444,12 +444,62 @@ refuses suspend on an unlocked PLL instead of restarting one live.
 A restart is a sampled guarantee: the mux status can change between
 the check and the write.
 
-Remaining before any deep test: the entry-side Q-channel parking
-(disp0_prev equivalent) with the vendor mux bit-27 writes still
-unverified, DREX self-refresh evidence, and hardware validation of
-power-up, link timing and first frame. The board DT has no DISP0
-genpd; if power_on fails, later DRM resume could still touch the
-unpowered CMU, which the decon8890 enabled guards only partly cover.
+Remaining before any deep test: hardware validation of power-up, link
+timing and first frame. The board DT has no DISP0 genpd; if power_on
+fails, later DRM resume could still touch the unpowered CMU, which
+the decon8890 enabled guards only partly cover.
+
+### Entry parking and SYS_SLEEP table evidence
+
+Kernel a4708d729 on hero2lte-deep-wake. Host simulation only.
+
+**Bit 27 resolved.** pwrcal_mux_set_src() in the vendor CAL sets bit
+27 of a user mux when selecting source 0 and clears it when selecting
+source 1; user muxes return without polling the status word. The
+disp0_prev(0) pair (select bit 12 to 0, bit 27 to 1) is therefore the
+vendor's ordinary switch-to-oscillator sequence. No unknown control
+bit remains in the DISP0 parking path.
+
+**Entry parking.** exynos8890_disp0_prepare mirrors disp0_prev(0) for
+hero2lte mem suspend: arm the Q-channel handshake (bit 0) on the same
+twenty controllers, then park the same twenty-seven user muxes on
+oscclk, in vendor order, after the DISP0 snapshot was taken and while
+the display stack is already suspended. Every write is read back, the
+group is rechecked against a late drop, and any failure unwinds in
+reverse order from the recorded prior words and vetoes the suspend.
+The harness pins the kernel tables against S5E8890-pmu.c by name,
+order and offset, and exercises all forty-seven writes, every single
+rejected write with its full unwind, and the recheck.
+
+**SYS_SLEEP table evidence (DREX and internal wake routing).** The
+pmu_config/pmu_option tables in S5E8890-syspwr.c, SYS_SLEEP column
+(index 8, enum pinned by the harness):
+
+- DISP0_SYS_PWR_REG = 0x0: the sequencer powers the domain off during
+  SYS_SLEEP. Entry parking and the resume power_on hook are both
+  required; nothing else brings DISP0 back.
+- MIF/DDRPHY: MEMORY_MIF_TOP = 3, RETENTION_DDRPHY = 3,
+  PWR_DDRPHY = 3, LOGIC_RESET_DDRPHY = 0, DDRPHY_CLKSTOP = 0,
+  DDRPHY_DLL_CLK = 0, DDRPHY_ISO = 1 and PAD_ISOLATION_MIF = 1, while
+  PAD_RETENTION_MIF = 0 and PAD_RETENTION_LPDDR4 = 0. The PHY keeps
+  power and retention with its pads isolated; no DRAM pad retention is
+  programmed. Together with the zero SMC_PwrMgmtMode writes in the
+  SYS_SLEEP path, DRAM self-refresh entry and exit are owned by the
+  PMU central sequencer (CENTRAL_SEQ_OPTION = 0xFF0002,
+  CENTRAL_SEQ_MIF_OPTION = 0x10, armed by set_pmu_central_seq and
+  set_pmu_central_seq_mif), not by Linux and not by CAL register
+  writes. This is source-level evidence, not a specification: the bit
+  meanings of MEMORY_MIF_TOP = 3 and MIF_OPTION bit 4 stay inferred,
+  and PAD_RETENTION_MIF_OPTION bit 29 (automatic wakeup, armed at
+  init) is the only documented wake-side automation. Confirmation on
+  hardware needs PMU status readback across a real deep wake.
+- Internal wake routing: the vendor sets WAKEUP_MASK bit 30 at entry
+  of every sleep mode and clears it on both exits, and programs
+  WAKEUP_MASK_MIF = 0x13 for SYS_SLEEP. This board's two measured
+  wake sources (Power on GPA2-4 and the S2MPS16 alarm on GPA3-6) are
+  external EINTs covered by the staged EINT mask; no internal source
+  of this board appears in the vendor masks beyond the sequencer-side
+  MIF bits. The harness pins all of these values.
 
 ### Before attempting deep sleep
 

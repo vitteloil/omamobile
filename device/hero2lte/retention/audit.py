@@ -103,11 +103,15 @@ def clocks(source, header, driver):
             check("exynos8890_disp0_resume_start" in info, "display PLL hook missing")
             check(re.search(r"\.power_on\s*=\s*exynos8890_disp0_power_on,", info),
                   "DISP0 power-up hook missing")
+            check(re.search(r"\.prepare_sleep\s*=\s*exynos8890_disp0_prepare,", info),
+                  "DISP0 parking hook missing")
         else:
-            check("power_on" not in info, "DISP1 has no CMU node to power up")
+            check("power_on" not in info and "prepare_sleep" not in info,
+                  "DISP1 has no CMU node to park or power up")
     defs = "\n".join(f"#define {key} {value}" for key, value in offsets.items())
     defs += "\n" + "\n".join(re.findall(r"^#define TOP_PLL_.*$", driver, re.M))
-    defs += "\n" + "\n".join(re.findall(r"^#define DISP0_PMU_.*$", driver, re.M))
+    defs += "\n" + "\n".join(re.findall(r"^#define DISP0_(?:PMU|MUX)_.*$", driver, re.M))
+    defs += "\n" + "\n".join(re.findall(r"^#define QCH_EN_MASK.*$", driver, re.M))
     disp = [extract(driver, f"static const unsigned long disp{i}_clk_regs[]", "\n};")
             for i in (0, 1)]
     # Snapshot replay, not the vendor disp0_post values, owns Q-channel state.
@@ -136,6 +140,9 @@ def clocks(source, header, driver):
                       extract(driver, "static int exynos8890_disp0_power(", "\n}"),
                       extract(driver, "static int exynos8890_disp1_power(", "\n}"),
                       extract(driver, "static int exynos8890_disp0_power_on(", "\n}"),
+                      extract(driver, "static const u16 disp0_qch_park[]", "};"),
+                      extract(driver, "static const u16 disp0_mux_park[]", "};"),
+                      extract(driver, "static int exynos8890_disp0_prepare(", "\n}"),
                       extract(driver, "static int exynos8890_disp0_resume_start(", "\n}"),
                       extract(driver, "static int exynos8890_top_plls(", "\n}"),
                       extract(driver, "static int exynos8890_top_resume_start(", "\n}"),
@@ -283,6 +290,85 @@ def display_power(cal):
     print("PASS: Samsung DISP0 status check and Q-channel ordering in source")
 
 
+def disp0_entry(cal, driver, header):
+    """Pin the kernel parking tables against the vendor disp0_prev(0)."""
+    pmu = (cal / "S5E8890-pmu.c").read_text()
+    prev = extract(pmu, "static void disp0_prev(", "\n}")
+    qch = re.findall(r"pwrcal_setbit\((QCH_CTRL_\w+), 0, 1\)", prev)
+    sel = re.findall(r"pwrcal_setbit\((CLK_CON_MUX_\w+),\s*12,\s*0\)", prev)
+    hold = re.findall(r"pwrcal_setbit\((CLK_CON_MUX_\w+),\s*27,\s*1\)", prev)
+    check(len(qch) == 20 and len(sel) == 27 and sel == hold,
+          "vendor disp0_prev parking lists changed")
+    ordered(pmu, "static void disp0_prev(", "QCH_CTRL_AXI_LH_ASYNC_MI_DISP0SFR",
+            "QCH_CTRL_LH_ASYNC_SI_TOP_DISP", "CLK_CON_MUX_DISP_PLL,")
+    vendor = dict(re.findall(
+        r"#define\s+(\w+)\s+\(\(void \*\)\(CMU_DISP0_BASE \+ (0x\w+)(?:\s*\+\s*NSL)?\)\)",
+        header))
+    offsets = dict(re.findall(r"#define\s+(\w+)\s+(0x\w+)", driver))
+    for table, names in (("disp0_qch_park", qch), ("disp0_mux_park", sel)):
+        body = extract(driver, f"static const u16 {table}[]", "};")
+        check(re.findall(r"^\s+(\w+),", body, re.M) == names,
+              f"{table} differs from vendor disp0_prev")
+        for name in names:
+            check(int(offsets[name], 16) == int(vendor[name], 16),
+                  f"parking offset drift {name}")
+    cmu = (cal.parent / "pwrcal-cmu.c").read_text()
+    ordered(cmu, "int pwrcal_mux_set_src(", "27, 0", "pwrcal_setf(", "27, 1")
+    check("user_mux_type" in cmu, "vendor mux types changed")
+    print("PASS: vendor disp0_prev parking order and the CAL bit-27 oscillator marker")
+
+
+def deep_evidence(cal):
+    """Pin the SYS_SLEEP PMU table entries the retention narrative relies on."""
+    source = (cal / "S5E8890-syspwr.c").read_text()
+    modes = re.findall(r"syspwr_\w+", extract(source, "enum sys_powerdown {", "};"))
+    check(modes.index("syspwr_sleep") == 8, "SYS_SLEEP index changed")
+
+    def sleep_value(name):
+        m = re.search(r"\{\s*" + name + r",\s*\{([^}]*)\}\s*\},", source)
+        check(m, f"{name} row missing")
+        vals = [int(v, 0) for v in m.group(1).split(",")]
+        check(len(vals) == 9, f"{name} column count changed")
+        return vals[8]
+
+    expected = {
+        "DISP0_SYS_PWR_REG": 0x0,
+        "MEMORY_MIF_TOP_SYS_PWR_REG": 0x3,
+        "RETENTION_DDRPHY_SYS_PWR_REG": 0x3,
+        "PWR_DDRPHY_SYS_PWR_REG": 0x3,
+        "LOGIC_RESET_DDRPHY_SYS_PWR_REG": 0x0,
+        "DDRPHY_CLKSTOP_SYS_PWR_REG": 0x0,
+        "DDRPHY_DLL_CLK_SYS_PWR_REG": 0x0,
+        "DDRPHY_ISO_SYS_PWR_REG": 0x1,
+        "PAD_RETENTION_MIF_SYS_PWR_REG": 0x0,
+        "PAD_RETENTION_LPDDR4_SYS_PWR_REG": 0x0,
+        "PAD_ISOLATION_MIF_SYS_PWR_REG": 0x1,
+        "PAD_ISOLATION_SYS_PWR_REG": 0x1,
+        "CLKSTOP_CMU_MIF_SYS_PWR_REG": 0x1,
+        "CLKRUN_CMU_MIF_SYS_PWR_REG": 0x1,
+        "RETENTION_CMU_MIF_SYS_PWR_REG": 0x3,
+        "RESET_CMU_MIF_SYS_PWR_REG": 0x0,
+        "TCXO_SYS_PWR_REG": 0x0,
+        "PMU_SYNC_CTRL": 0x1,
+        "CENTRAL_SEQ_OPTION": 0xFF0002,
+        "CENTRAL_SEQ_OPTION1": 0x0,
+        "CENTRAL_SEQ_MIF_OPTION": 0x10,
+        "WAKEUP_MASK_MIF": 0x13,
+    }
+    for name, value in expected.items():
+        check(sleep_value(name) == value, f"SYS_SLEEP value of {name} changed")
+    check("pwrcal_setbit(WAKEUP_MASK, 30, 1)" in source and
+          "pwrcal_setbit(WAKEUP_MASK, 30, 0)" in source,
+          "internal WAKEUP_MASK bit 30 handling changed")
+    check("pwrcal_setbit(MEMORY_TOP_OPTION, 4, 0)" in source and
+          "pwrcal_setbit(MEMORY_TOP_OPTION, 4, 1)" in source,
+          "MEMORY_TOP_OPTION bit 4 handling changed")
+    check(re.search(r"#define\s+PAD_AUTOMATIC_WAKEUP\s+\(0x1 << 29\)", source),
+          "MIF automatic wakeup bit changed")
+    ordered(source, "static void pwrcal_syspwr_init(", "automatic_wakeup_init()")
+    print("PASS: SYS_SLEEP tables: sequencer powers DISP0 off and retains MIF")
+
+
 def screen(kernel):
     drm = kernel / "drivers/gpu/drm"
     panel = (drm / "panel/panel-samsung-s6e3hf4.c").read_text()
@@ -342,6 +428,8 @@ def main():
         if args.vendor:
             clock_sources(args.cal, driver.read_text())
             display_power(args.cal)
+            disp0_entry(args.cal, driver.read_text(), header.read_text())
+            deep_evidence(args.cal)
             (path / "handoff.h").write_text(handoff(args.vendor, args.kernel))
             tests.append("handoff.c")
         cflags = os.environ.get("RETENTION_CFLAGS", "").split()
