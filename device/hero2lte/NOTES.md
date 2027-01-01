@@ -124,6 +124,33 @@ A candidate with opp-suspend at 234/208 MHz compiled and passed targeted
 OPP schema validation. Only these two flags changed in the decoded DTB.
 The phone still runs the original kernel. No direct clock or rail changes.
 
+### 2027-01-01 — Wi-Fi and PCIe in s2idle, development kernel 134ab6009
+
+Six 307-second measurement windows on battery, in A B C C B A order.
+Display disabled, CPU policy states verified at 234/208 MHz during all
+six sleeps. QH deltas include entry. Radio and PCIe changes happened
+outside each window. Battery temperature fell from 29.8 to 27.7 °C.
+
+| State before sleep | wlan_en users | QH drop (mAh) | Mean (mA) |
+|---|---:|---|---:|
+| A Wi-Fi connected | 1 | 15.0, 15.5 | 178.8 |
+| B NetworkManager radio off | 1 | 15.0, 15.0 | 175.9 |
+| C Radio off, PCIe host detached | 0 | 13.5, 13.0 | 155.4 |
+
+One gauge step (0.5 mAh) is 5.9 mA over this interval. A versus B is
+inconclusive. C used about 23 mA less than A. This includes host and endpoint
+effects together. It excludes reconnection costs. The host remove path stops
+the link, changes the PHY muxes and disables the endpoint regulator. It does
+not fully power down the PHY. Both sides already advertised ASPM L0s/L1
+enabled. Do not treat driver removal as a production suspend policy.
+
+The control run after rebinding reconnected and reached 181.8 mA. The
+original CPU limits, Wi-Fi and RCU monitoring were restored. Kernel counters
+advanced from 12 to 18 successes with no failures. The offline wake audit
+found all four expected pins in all 18 cycles, with IRQ 49 on GPA3-6 every
+time. The inferred EINT mask 0xbfefbfdf has not been read back from hardware.
+No deep sleep was attempted.
+
 ### 2027-01-01 — Minimal Edge branch b3e7dd889
 
 Built 22 Exynos DTs with W=1 and dtbs_check without new warnings. Samsung

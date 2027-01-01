@@ -12,9 +12,16 @@ Keep this fork's coordination notes out of upstream PRs.
   RTC wake succeeded on battery (7/7 overall). See [measurements](NOTES.md#build-and-test-results).
 - [x] Traced CPU idle and ran four battery cycles. 12 successful wakes overall.
   217 mA at 234/1248 MHz, about 176 mA at 234/208 MHz. Limits restored.
-- [ ] **Next** — validate the local opp-suspend candidate on the development
+- [x] Wi-Fi/PCIe ABCCBA test complete. 18 successful wakes total. See
+  [measurements](NOTES.md#build-and-test-results). Radio off alone saved little.
+- [x] Check wake pin mapping against the journal with audit_wake.py.
+- [ ] **Next** — trace PMU wake-mask preparation without writes and verify
+  the Power key separately from RTC wake. See [deep sleep](PORT-PLAN.md#deep-sleep-investigation-development-kernel-134ab6009).
+- [ ] Prototype PCIe suspend/resume with error recovery on a separate development
+  branch. Test link training, Wi-Fi reconnect and energy including transitions.
+- [ ] Validate the local opp-suspend candidate on the development
   kernel after approval. Repeat longer runs at fixed suspend frequencies.
-  Isolate Wi-Fi/PCIe power first, then investigate DRAM and SoC retention.
+  Investigate DRAM and SoC retention separately from PCIe.
   Do not disable shared clocks or change live memory PLLs to test a guess.
 - [ ] Repeat sleep cycles and verify Wi-Fi and USB recovery. Check service
   watchdog policy and RCU workaround before proposing general use.

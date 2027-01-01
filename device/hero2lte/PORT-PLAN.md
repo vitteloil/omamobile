@@ -70,6 +70,53 @@ manual Download Mode Heimdall runbook above and a verified off-repo backup as
 the way back. No A/B slots, no fastboot, no generic `flash`/`push`/installer
 path until maintainers agree the entry.
 
+## Deep sleep investigation (development kernel 134ab6009)
+
+Only s2idle is available. The Exynos 8890 device tree uses the legacy
+`arm,psci` interface. In `drivers/firmware/psci/psci.c` this selects
+`psci_0_1_init`, which does not probe SYSTEM_SUSPEND. Firmware support
+therefore remains unknown. Changing the compatible alone cannot establish
+that the firmware will restore the board.
+
+### Check the wake paths offline
+
+Capture one boot with PM debug messages enabled, including entry, the
+suspend-to-idle marker, wake IRQ and exit. On the host run
+
+```sh
+python3 device/hero2lte/audit_wake.py < kernel-journal.txt
+```
+
+The input is the output of `journalctl -k -b -o cat --no-pager` on the
+phone. Keep the unfiltered journal private. The audit checks the four
+current ALIVE sources per cycle. It uses dynamically assigned IRQ numbers.
+An incomplete journal or another pin set needs investigation.
+
+The ALIVE bank offsets in `drivers/pinctrl/samsung/pinctrl-exynos-arm64.c`
+and `exynos_wkup_irq_set_wake()` in `pinctrl-exynos.c` imply bits 5 (Home),
+14 (MAX77854), 20 (Power) and 30 (S2MPS16, including RTC) in an active-low
+wake mask. The exynos7 fallback uses PMU offset 0x060c. The 8890 ALIVE
+descriptor lacks suspend/resume and retention data. The generic setter
+requires a PMU regmap from retention data. A predicted mask is neither
+readback nor evidence that a wake survives power loss.
+
+### Before attempting deep sleep
+
+1. Trace the computed mask and verify the PMU mapping without writing it.
+   Check source-specific wake events, including Power and the PMIC alarm.
+   Validate the other three internal wake masks against the matching
+   Samsung board source. Do not copy a fixed mask from a log.
+2. Prove PCIe link teardown and recovery separately from interrupt wake.
+   Check UFS link recovery, USB PHY, watchdog and clock restoration. The
+   filesystem depends on UFS. Any storage error stops this investigation.
+3. Compare Samsung's `drivers/soc/samsung/exynos-pm.c` and
+   `exynos-powermode.c` SYS_SLEEP preparation and early-wake unwind with
+   this board's PMU, DRAM retention and clock dependencies. Resolve the
+   firmware entry method before adding a platform suspend backend.
+4. Keep deep sleep disabled until a separately reviewed recovery procedure
+   and explicit hardware test approval. An RTC alarm alone is insufficient
+   if the external interrupt controller loses its state.
+
 ## Historical limitations at first light
 
 No DECON/DSIM panel driver or brightness control (simple-framebuffer only);
