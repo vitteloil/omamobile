@@ -151,6 +151,26 @@ found all four expected pins in all 18 cycles, with IRQ 49 on GPA3-6 every
 time. The inferred EINT mask 0xbfefbfdf has not been read back from hardware.
 No deep sleep was attempted.
 
+### 2027-01-01 — PMU readback and separate Power wake
+
+Kernel 7.3.0-rc6-omamobile-push1-g134ab6009e2a, USB connected. Temporary
+hero2lte_wake module, one read per sample through the kernel PMU regmap.
+The external wake mask (0x060c) was 0 while awake, at entry and at exit
+in both cycles. GPA0-5, GPA1-6, GPA2-4 and GPA3-6 imply 0xbfefbfdf in
+software. Zero means no bits masked in the observed word. This does not
+prove the PMU is using that word in s2idle or explain the residual current.
+
+- 15:41:17–15:41:49 UTC, s2idle, alarm woke on IRQ 49 (S2MPS16).
+- 15:42:28–15:42:46 UTC, s2idle, Power woke on IRQ 58. Backup alarm cancelled.
+
+Same boot, successes 18 to 20, zero failures, no failed units. RCU monitoring
+restored. Probe unloaded and temporary module removed. The out-of-tree taint
+bit remains until reboot. No hardware writes from the probe. No flash.
+
+The development kernel candidate e8bbf9395 compiled for arm64 with W=1.
+Strict checkpatch without sign-off and fake-regmap tests passed. No register
+writes or suspend-to-RAM transitions from this candidate have run on hardware.
+
 ### 2027-01-01 — Minimal Edge branch b3e7dd889
 
 Built 22 Exynos DTs with W=1 and dtbs_check without new warnings. Samsung

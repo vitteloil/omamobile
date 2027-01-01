@@ -18,8 +18,8 @@ PM: suspend exit
 """
 
 
-def check(log, status, expected):
-    p = subprocess.run([sys.executable, tool], input=log, text=True,
+def check(log, status, expected, *args):
+    p = subprocess.run([sys.executable, tool, *args], input=log, text=True,
                        capture_output=True)
     if p.returncode != status or expected not in p.stdout + p.stderr:
         raise AssertionError((p.returncode, p.stdout, p.stderr))
@@ -33,4 +33,12 @@ check(cycle.replace("PM: suspend-to-idle", "wake disabled for irq 58 (gpa2-4)\nP
       1, "incomplete wake map")
 check(cycle.rsplit("PM: suspend exit", 1)[0], 1, "incomplete cycle")
 check("", 1, "No s2idle entries")
+strict = "--require-readback"
+probe = cycle.replace("PM: Triggering", """hero2lte_wake: enter EINT mask 0xbfefbfdf
+hero2lte_wake: exit EINT mask 0xbfefbfdf
+PM: Triggering""")
+check(probe, 0, "PMU enter 0xbfefbfdf", strict)
+check(probe.replace("0xbfefbfdf", "0x00000000"), 1, "PMU enter 0x00000000", strict)
+check(probe.replace("exit EINT", "enter EINT"), 1, "incomplete PMU samples", strict)
+check(probe + cycle, 1, "incomplete PMU samples", strict)
 print("ok - hero2lte wake map and incomplete journals")

@@ -15,8 +15,15 @@ Keep this fork's coordination notes out of upstream PRs.
 - [x] Wi-Fi/PCIe ABCCBA test complete. 18 successful wakes total. See
   [measurements](NOTES.md#build-and-test-results). Radio off alone saved little.
 - [x] Check wake pin mapping against the journal with audit_wake.py.
-- [ ] **Next** — trace PMU wake-mask preparation without writes and verify
-  the Power key separately from RTC wake. See [deep sleep](PORT-PLAN.md#deep-sleep-investigation-development-kernel-134ab6009).
+- [x] Observe EINT mask on the phone without writes. RTC and Power both
+  woke s2idle (20 successes total). Hardware mask zero at both boundaries.
+- [x] Compile and simulate EINT save, verify and rollback on kernel branch
+  hero2lte-deep-wake at e8bbf9395. No deployment or deep sleep test.
+- [x] Cross-check the Samsung SYS_SLEEP index and firmware entry convention.
+  The generic CPU idle helper would pass a null resume address.
+- [ ] **Next** — verify the board-specific internal wake routing and plan
+  clock and DRAM retention with early-wake rollback. Keep deep disabled until
+  [the retention and recovery gates](PORT-PLAN.md#before-attempting-deep-sleep) pass.
 - [ ] Prototype PCIe suspend/resume with error recovery on a separate development
   branch. Test link training, Wi-Fi reconnect and energy including transitions.
 - [ ] Validate the local opp-suspend candidate on the development

@@ -100,6 +100,50 @@ descriptor lacks suspend/resume and retention data. The generic setter
 requires a PMU regmap from retention data. A predicted mask is neither
 readback nor evidence that a wake survives power loss.
 
+### First EINT stage (hero2lte-deep-wake, e8bbf9395)
+
+The current PSCI debugfs version is hard-coded by psci_0_1_get_version().
+It says nothing about whether firmware accepts system suspend. See the
+[measured mask and independent Power wake](NOTES.md#build-and-test-results).
+
+The temporary observer in wake-probe/ reads one register via exynos-pmu
+at module load and the s2idle machine_suspend trace boundaries. It does
+not program the PMU. Build externally against the exact running kernel
+with Kbuild M set to the absolute wake-probe directory and MO to a scratch
+output. No boot-time installation. Use only a filtered journal containing
+complete probe cycles with the following strict comparison.
+
+```sh
+python3 device/hero2lte/audit_wake.py --require-readback < probe-cycles.log
+bash device/hero2lte/wake-probe/test-mask.sh "$HOME/omamobile-kernel/wt-deep-wake"
+```
+
+On the original kernel the comparison should report a mismatch. The host
+test simulates an unsuccessful restore and expects a diagnostic. The
+candidate saves the old EINT mask at syscore suspend for PM_SUSPEND_MEM
+only, checks the requested Power and PMIC lines, verifies the write and
+restores the saved mask on failure or resume. It does not register platform
+suspend ops. Do not select pm_test=core as a write-free test of that path.
+The development display worktree remains on the original kernel.
+
+### Firmware entry and internal masks (source comparison only)
+
+In Samsung's GPL universal8890 tree (8890dev, cm-14.1_old_201707),
+`include/soc/samsung/exynos-powermode.h` places SYS_SLEEP at index 8.
+The matching `arch/arm64/boot/dts/exynos8890.dtsi` entries are 0x50077e7e,
+0xffff00ff and 0xffff00ff. The vendor exynos-powermode.c programs them
+after the external mask and before cal_pm_enter(). These are reference
+values only. Their compatibility with our interrupt routing is unverified.
+
+Samsung's arch/arm64/kernel/psci.c customized finisher packs affinity 3,
+type 0 and ID 0 (0x03000000) and passes the physical cpu_resume entry.
+On our kernel, drivers/firmware/psci/psci.c psci_cpu_suspend_enter()
+treats the clear type bit as retention and passes a zero resume address.
+Do not use the generic cpuidle helper or add this value as a CPU idle
+state. A future platform entry must preserve the CPU context, supply a
+valid physical resume address, and unwind both an early return and a real
+resume. No firmware call was issued in this investigation.
+
 ### Before attempting deep sleep
 
 1. Trace the computed mask and verify the PMU mapping without writing it.
