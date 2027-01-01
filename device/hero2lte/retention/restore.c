@@ -33,6 +33,7 @@ static struct regmap pmu, *exynos8890_display_pmu = &pmu;
 static bool display;
 static unsigned *recover;
 static int attempts, lock_after;
+static unsigned *program[4], values[4], steps, programmed, drop_step;
 static unsigned screen[2][0x10000 / 4], access_count[2];
 
 static int regmap_read(struct regmap *map, u32 offset, unsigned *value)
@@ -102,6 +103,18 @@ static void writel(u32 value, void *p)
 {
     if (display)
         check_access(p);
+    if (steps) {
+        assert(programmed < steps && p == program[programmed]);
+        assert(value == values[programmed]);
+        if (++programmed == drop_step)
+            return;
+        *(u32 *)p = value;
+        if (programmed == steps && (value & BIT(31))) {
+            delayed = p;
+            delay = 4;
+        }
+        return;
+    }
     if (p == recover) {
         assert(value == (*(u32 *)p | BIT(31)) && !(value & BIT(29)));
         assert(++attempts == 1);
@@ -352,7 +365,58 @@ static void recovery_tests(void)
     *bus1 |= BIT(31);
     assert(exynos8890_top_resume_start(caches) == -ETIMEDOUT && !attempts);
     recover = NULL;
+    *bus0 |= BIT(31) | BIT(29);
+    *bus1 |= BIT(29);
     puts("PASS: eight enable-only recoveries, mux/lock/config vetoes, rejected writes and timeouts");
+}
+
+static void full_recovery(bool disp)
+{
+    /* Match representative 26 MHz rate-table entries, including signed K. */
+    static const unsigned params[][3] = {
+        {528,13,0}, {400,13,0}, {336,13,0}, {288,4,0},
+        {184,4,1}, {131,4,1}, {46,1,1}, {129,4,1}, {336,13,4}
+    };
+    unsigned *base = disp ? screen[0] : regs;
+    struct samsung_clock_reg_cache *c = &caches[0];
+    unsigned count = disp ? 1 : 8;
+
+    for (unsigned i = 0; i < count; i++) {
+        const unsigned *rate = params[disp ? 8 : i];
+        unsigned *con = base + BUS0_PLL_CON0 / 4 + 8 * i;
+        unsigned *timer = base + 8 * i;
+        unsigned pms = (rate[0] << 16) | (rate[1] << 8) | rate[2] | BIT(5);
+        unsigned ticks = rate[1] * (i == 6 ? 3000 : 150);
+        unsigned k = i == 6 ? (uint16_t)-30247 : 0;
+        *timer = ticks;
+        *con = pms | BIT(29) | BIT(31);
+        con[1] = k;
+        base[CLK_CON_MUX_BUS0_PLL / 4 + i] = BIT(21);
+        base[(disp ? CLK_STAT_MUX_DISP_PLL : CLK_STAT_MUX_BUS0_PLL) / 4 + i] = BIT(12);
+        samsung_clk_save(base, NULL, c->rdump, c->rd_num);
+        program[0] = timer;
+        values[0] = ticks;
+        program[1] = con;
+        values[1] = pms;
+        if (k) {
+            program[2] = con + 1;
+            values[2] = k;
+        }
+        steps = k ? 4 : 3;
+        program[steps - 1] = con;
+        values[steps - 1] = pms | BIT(31);
+        for (drop_step = 1; drop_step <= steps + 1; drop_step++) {
+            *timer = *con = con[1] = programmed = 0;
+            int ret = c->resume_start(c);
+            if (drop_step <= steps)
+                assert(ret == -EIO && programmed == drop_step);
+            else
+                assert(ret > 0 && programmed == steps && *timer == ticks &&
+                       *con == (pms | BIT(29) | BIT(31)) && con[1] == k);
+        }
+        steps = 0;
+        delayed = NULL;
+    }
 }
 
 static void display_tests(void)
@@ -457,7 +521,11 @@ int main(void)
     entry(3, true, -1, -1, false, false);
     guard_tests();
     recovery_tests();
+    full_recovery(false);
     display_tests();
+    recover = delayed = NULL;
+    full_recovery(true);
+    puts("PASS: nine frequency restores and all 28 dropped programming writes");
     puts("PASS: entry checks including all 104 rejected enables, lock loss and rollback");
     puts("PASS: 8 kernel replay cases, exact CAL order across two CMUs");
 }

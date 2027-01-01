@@ -32,8 +32,11 @@ Keep this fork's coordination notes out of upstream PRs.
   in 480fa6307. See [host-only limits](PORT-PLAN.md#camera-gates-modem-sharing-and-top-plls).
 - [x] Simulate [enable-only PLL recovery and display power checks](PORT-PLAN.md#pll-enable-recovery-and-display-power-checks)
   on d83555383. No hardware run or domain power-up.
-- [ ] **Next** — trace DISP0 Q-channel and DECON/DSIM/panel resume ordering.
-  Define recovery for failed PLL lock or lost configuration. Find PMU or firmware
+- [x] Trace [screen wake and PLL frequency recovery](PORT-PLAN.md#screen-wake-and-pll-frequency-recovery)
+  and simulate isolated restores and DRM failures through fbeb5dc90.
+- [ ] Establish DISP0 Q-channel and secure gate ownership, verify actual
+  power-up, link timing and first frame. Define recovery for active PLL
+  lock loss and unknown register changes. Find PMU or firmware
   evidence for DREX self-refresh and verify internal wake routing. Keep deep disabled until
   [the retention and recovery gates](PORT-PLAN.md#before-attempting-deep-sleep) pass.
 - [ ] Prototype PCIe suspend/resume with error recovery on a separate development

@@ -110,6 +110,7 @@ def clocks(source, header, driver):
                       extract(driver, "static bool exynos8890_top_ap_only(", "\n}"),
                       extract(driver, "static int exynos8890_wait_pll(", "\n}"),
                       extract(driver, "static bool exynos8890_pll_on_osc(", "\n}"),
+                      extract(driver, "static int exynos8890_restore_pll(", "\n}"),
                       extract(driver, "static int exynos8890_resume_plls(", "\n}"),
                       extract(driver, "static int exynos8890_display_power(", "\n}"),
                       extract(driver, "static int exynos8890_disp0_power(", "\n}"),
@@ -225,6 +226,65 @@ def handoff(vendor, kernel):
                       extract(psci, "static int psci_suspend_customized_finisher(", "\n}")])
 
 
+def ordered(src, fn, *steps):
+    body = extract(src, fn, "\n}")
+    pos = 0
+    for step in steps:
+        pos = body.index(step, pos) + len(step)
+
+
+def display_power(cal):
+    pmu = (cal / "S5E8890-pmu.c").read_text()
+    common = (cal.parent / "pwrcal-pmu.c").read_text()
+    ordered(common, "static int blkpwr_enable(", "pd->prev(1)", "pd->config(1)",
+            "pwrcal_setf(", "pwrcal_getf(", "sfrvalue == pd->status_mask",
+            "if (pd->post && !ret)", "pd->post(1)")
+    ordered(pmu, "static void disp0_prev(", "if (enable == 0)",
+            "QCH_CTRL_DECON0, 0, 1", "QCH_CTRL_DSIM0, 0, 1", "CLK_CON_MUX_DISP_PLL,")
+    ordered(pmu, "static void disp0_post(", "if (enable == 1)", "DISP0_DRCG_EN, 0x3f",
+            "CG_CTRL_MAN_SCLK_DECON0_VCLK0,", "CG_CTRL_MAN_PHYCLK_MIPIDPHY0,",
+            "CG_CTRL_MAN_OSCCLK,", "QCH_CTRL_DECON0,", "QCH_CTRL_DSIM0,",
+            "QSTATE_CTRL_DSIM0,", "QSTATE_CTRL_DECON0,", "QSTATE_CTRL_MIPI_DPHY_M4S0,")
+    print("PASS: Samsung DISP0 status check and Q-channel ordering in source")
+
+
+def screen(kernel):
+    drm = kernel / "drivers/gpu/drm"
+    panel = (drm / "panel/panel-samsung-s6e3hf4.c").read_text()
+    dsim = (drm / "bridge/samsung-dsim.c").read_text()
+    decon = (drm / "exynos/exynos8890_drm_decon.c").read_text()
+    helpers = (drm / "drm_atomic_helper.c").read_text()
+    header = (kernel / "include/drm/bridge/samsung-dsim.h").read_text()
+
+    ordered(helpers, "void drm_atomic_helper_commit_modeset_enables(",
+            "commit_crtc_enable(", "commit_encoder_bridge_pre_enable(",
+            "commit_encoder_bridge_enable(")
+    ordered(helpers, "void drm_atomic_helper_commit_tail_rpm(",
+            "commit_modeset_enables(", "commit_planes(")
+    ordered(panel, "static int s6e3hf4_prepare(", "s6e3hf4_power_on(", "s6e3hf4_reset(")
+    ordered(panel, "static int s6e3hf4_power_on(", "regulator_enable(ctx->vdd3)",
+            "ctx->enable_gpio, 1", "regulator_enable(ctx->vci)")
+    ordered(panel, "static int s6e3hf4_init(", "picture_parameter_set_multi(",
+            "exit_sleep_mode_multi(", "msleep(&dsi, 120)", "MIPI_DCS_SET_TEAR_ON")
+    ordered(panel, "static int s6e3hf4_enable(", "s6e3hf4_init(", "s6e3hf4_set_level(",
+            "msleep(&dsi, 34)", "set_display_on_multi(", "ctx->enabled = true")
+    ordered(dsim, "static int samsung_dsim_exynos8890_init(", "exynos8890_set_pll(",
+            "exynos8890_lanes_ready(", "usleep_range(20000", "tx_req_hsclk_bit",
+            "DSIM_STATE_INITIALIZED", "err_stop:", "exynos8890_stop(", "disable_irq(")
+    for name in ("atomic_begin", "update_plane", "disable_plane"):
+        ordered(decon, "static void decon8890_" + name + "(", "if (!ctx->enabled)", "return;")
+    check("dsi->lanes = 4;" in panel and "prepare_prev_first = true" not in panel,
+          "recheck panel pre-enable order and lane count")
+    defs = re.findall(r"^#define DSIM_(?:STOP_STATE_\w+|TX_READY_HS_CLK|STATE_\w+).*",
+                      dsim + "\n" + header, re.M)
+    return "\n".join(defs + [extract(dsim, "static bool samsung_dsim_exynos8890_lanes_ready(", "\n}"),
+                             extract(dsim, "static int samsung_dsim_resume(", "\n}")] +
+                     [extract(dsim, "static void samsung_dsim_atomic_" + name + "(", "\n}")
+                      for name in ("pre_enable", "enable", "disable", "post_disable")] +
+                     [extract(decon, "static void decon8890_atomic_" + name + "(", "\n}")
+                      for name in ("enable", "disable", "flush")])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cal", type=Path, help="trusted Samsung pwrcal/S5E8890 directory")
@@ -242,9 +302,11 @@ def main():
         (path / "cal.h").write_text(generated)
         common = driver.with_name("clk.c").read_text()
         (path / "restore.h").write_text(restore_test(common, top))
-        tests = ["simulate.c", "restore.c"]
+        (path / "screen.h").write_text(screen(args.kernel))
+        tests = ["simulate.c", "restore.c", "screen.c"]
         if args.vendor:
             clock_sources(args.cal, driver.read_text())
+            display_power(args.cal)
             (path / "handoff.h").write_text(handoff(args.vendor, args.kernel))
             tests.append("handoff.c")
         for test in tests:

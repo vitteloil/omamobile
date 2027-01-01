@@ -344,6 +344,54 @@ are established.
   domain power-up or panel reset. Validate those sequences and the DECON,
   DSIM and panel resume order before relying on screen recovery.
 
+### Screen wake and PLL frequency recovery
+
+Local hero2lte-deep-wake commits a72ce9163, f6aefb86f and fbeb5dc90.
+This extends the earlier enable-only experiment. The DRM changes also
+affect ordinary display startup, including common DSIM error paths.
+
+- Check all PLLs in each bank before writing. Recheck each stopped PLL
+  with both mux request and hardware status on the oscillator. Restore a
+  zero lock timer, P/M/S and the two supported control bits, plus the
+  audio PLL fraction. Require the saved timer to match P times 150
+  (audio 3000) for lost parameters. Read back writes and require lock
+  twice for a saved enabled PLL before mux replay. A late failure can
+  leave earlier PLLs programmed. There is no cross-bank rollback.
+- Reject a changed running PLL, persistent unlock, unknown control drift,
+  ambiguous mux or conflicting nonzero timer. We still need a validated
+  recovery path for those cases. The eight TOP PLLs and DISP0 PLL
+  exclude the DSIM PHY PLL, which DSIM programs during link startup.
+- Samsung CAL in S5E8890-pmu.c sets Q-channel bits before DISP0 power
+  down and adjusts muxes. On power-up pwrcal-pmu.c checks PMU status
+  before disp0_post(1). That hook writes DRCG 0x3f, clears manual gate
+  controls including secure entries, then sets QCH and QSTATE controls.
+  The audit checks source order only. We do not write those controls.
+  Determine firmware ownership and confirm domain readiness before
+  attempting any of this on the board.
+
+Expected native DRM path for a normal wake from the driver sources
+
+1. Exynos completes mode restore. The RPM commit tail enables DECON
+   before bridges and planes. DECON obtains clocks, sets VCLK, resets
+   and starts black unless taking over boot scanout.
+2. Bridge pre-enable prepares the S6E3HF4 panel first (VDD3, enable
+   GPIO, VCI and reset), then DSIM resumes supplies, clocks and PHY.
+   Check the link PLL and all four data lanes, wait 20–21 ms and
+   request the high-speed clock.
+3. DSIM enables output. Panel enable sends DSC parameters, exits sleep,
+   waits 120 ms, enables tearing-effect signalling, sets brightness,
+   waits 34 ms and sends display-on. Plane commit follows.
+
+A failed DECON clock call or reset blocks subsequent plane access and
+completes a pending event without a frame. A failed DSIM startup blocks
+its output and transfers. These void callbacks cannot cancel the whole
+commit. Independent failures can still leave the panel dark. Verify
+actual link timing, first frame and a second cycle on hardware before
+relying on recovery. This trace does not cover simpledrm.
+
+Based on Samsung CAL as preserved by 8890dev, Ivaylo Ivanov's clock
+work and the display work of Wilson Ying and vitteloil.
+
 ### Before attempting deep sleep
 
 1. Trace the computed mask and verify the PMU mapping without writing it.

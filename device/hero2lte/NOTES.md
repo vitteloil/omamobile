@@ -228,6 +228,17 @@ Negative controls caught an ignored mux status, missing batch lock-count
 check, incorrect power mask handling and stale replay. See the [limits](PORT-PLAN.md#pll-enable-recovery-and-display-power-checks).
 No firmware entry, PMU write, flash or physical screen test.
 
+### 2027-01-01 — Screen wake and PLL frequency recovery, host only
+
+a72ce9163, f6aefb86f and fbeb5dc90 passed strict checkpatch and targeted
+incremental ARM64 W=1 builds. Host tests passed normally and with ASan
+and UBSan. They simulated nine frequency restores, 28 ignored writes,
+48 DSI status combinations, failed power and reset callbacks and a
+successful retry. Two temporary regressions exposed acceptance of one
+ready data lane and a duplicate clock unwind. The source checks include
+Samsung DISP0 power sequencing and panel delays. No flash, phone test
+or deep sleep. See [scope and remaining risks](PORT-PLAN.md#screen-wake-and-pll-frequency-recovery).
+
 ### 2027-01-01 — Minimal Edge branch b3e7dd889
 
 Built 22 Exynos DTs with W=1 and dtbs_check without new warnings. Samsung
