@@ -70,7 +70,7 @@ manual Download Mode Heimdall runbook above and a verified off-repo backup as
 the way back. No A/B slots, no fastboot, no generic `flash`/`push`/installer
 path until maintainers agree the entry.
 
-## Deep sleep investigation (development kernel 134ab6009)
+## Deep sleep investigation (development kernel d19d9a033)
 
 Only s2idle is available. The Exynos 8890 device tree uses the legacy
 `arm,psci` interface. In `drivers/firmware/psci/psci.c` this selects
@@ -100,7 +100,7 @@ descriptor lacks suspend/resume and retention data. The generic setter
 requires a PMU regmap from retention data. A predicted mask is neither
 readback nor evidence that a wake survives power loss.
 
-### First EINT stage (hero2lte-deep-wake, e8bbf9395)
+### First EINT stage (hero2lte-deep-wake, aa4f2c943)
 
 The current PSCI debugfs version is hard-coded by psci_0_1_get_version().
 It says nothing about whether firmware accepts system suspend. See the
@@ -161,7 +161,7 @@ python3 device/hero2lte/retention/audit.py "$CAL_DIR" "$KERNEL_DIR"
 ```
 
 - The generic Samsung syscore callback replays entire saved words. Kernel
-  ba1666c22 excludes mux status from TOP and DISP0. Samsung saves 98 TOP
+  2a139dfbb excludes mux status from TOP and DISP0. Samsung saves 98 TOP
   muxes with mask 0xffdfffff and restores bit 21
   separately **after** the main replay. Seven more gates are enabled outside
   that split list, including CP2AP_MIF_CLK_USER. Check ownership before
@@ -184,7 +184,7 @@ python3 device/hero2lte/retention/audit.py "$CAL_DIR" "$KERNEL_DIR"
 
 ### TOP replay and the RAM resume boundary
 
-On hero2lte-deep-wake at e4beeab12 the syscore MMIO restore helper
+On hero2lte-deep-wake at 8fe024d01 the syscore MMIO restore helper
 preserves the current bit 21 on the 98 selected muxes for PM_SUSPEND_MEM.
 After all Samsung clock caches have replayed it merges the saved gate bits
 in CAL order with fresh reads. Other bits may change between passes.
@@ -220,7 +220,7 @@ locking, not the Linux register address. It confers no access permission.
 
 ### TOP preparation and Samsung firmware handoff
 
-Development commit a320e8604 prepares TOP after all Samsung syscore
+Development commit b984faaae prepares TOP after all Samsung syscore
 clock snapshots for hero2lte PM_SUSPEND_MEM only. The first 98 writes in
 CAL topmux_enable() follow address order, unlike the late gate restore.
 The helper skips gates already open, verifies newly set bits and rechecks
@@ -229,7 +229,7 @@ reverse order using fresh reads. A stuck gate is logged and suspend fails.
 Syscore skips a failing callback during unwind, so the clock callback
 also replays any earlier changes before returning an error.
 
-At a320e8604 the entry helper only reads the four ISP sensor, two PROMISE and one
+At b984faaae the entry helper only reads the four ISP sensor, two PROMISE and one
 CP2AP_MIF gates. It returns -EBUSY if any is closed, unlike Samsung CAL
 which sets all seven. This can prevent entry on a real board. The prior
 full-register restore of these seven remains a separate ownership concern.
@@ -267,8 +267,8 @@ or a successful s2idle wake.
 
 ### Camera gates, modem sharing and TOP PLLs
 
-Development kernel 480fa6307 supersedes the seven-gate prerequisite of
-a320e8604 for hero2lte suspend to RAM. No platform suspend backend is enabled.
+Development kernel fdce1dec8 supersedes the seven-gate prerequisite of
+b984faaae for hero2lte suspend to RAM. No platform suspend backend is enabled.
 Use the host command above with the matching Samsung S5E8890-cmu.c,
 S5E8890-dfs.c and S5E8890-pll.c in the CAL directory. The optional vendor
 check compares the parent tables and PLL fields against those sources.
@@ -303,7 +303,7 @@ check compares the parent tables and PLL fields against those sources.
 
 ### PLL enable recovery and display power checks
 
-Kernel d83555383 on hero2lte-deep-wake extends 480fa6307 for mem suspend.
+Kernel b7fd3b91c on hero2lte-deep-wake extends fdce1dec8 for mem suspend.
 The reference is [Samsung CAL via 8890dev](https://github.com/8890dev/android_kernel_samsung_universal8890/tree/cm-14.1_old_201707/drivers/soc/samsung/pwrcal).
 Use the same host command as above with pwrcal-cmu.c in the parent of the
 S5E8890 directory. The test compiles trusted kernel and CAL excerpts only.
@@ -346,7 +346,7 @@ are established.
 
 ### Screen wake and PLL frequency recovery
 
-Local hero2lte-deep-wake commits a72ce9163, f6aefb86f and fbeb5dc90.
+hero2lte-deep-wake commits 25e752081, e3dd77b29 and ca30e3a30.
 This extends the earlier enable-only experiment. The DRM changes also
 affect ordinary display startup, including common DSIM error paths.
 
@@ -394,7 +394,7 @@ work and the display work of Wilson Ying and vitteloil.
 
 ### DISP0 power-up and active PLL restarts
 
-Kernel 39f3f74b7 on hero2lte-deep-wake. Host simulation only; the
+Kernel 92b197110 on hero2lte-deep-wake. Host simulation only; the
 platform suspend backend is still absent and deep sleep stays disabled.
 
 **Q-channel and gate ownership.** The vendor disp0_prev/disp0_post
@@ -451,7 +451,7 @@ the decon8890 enabled guards only partly cover.
 
 ### Entry parking and SYS_SLEEP table evidence
 
-Kernel a4708d729 on hero2lte-deep-wake. Host simulation only.
+Kernel e4cba1a5b on hero2lte-deep-wake. Host simulation only.
 
 **Bit 27 resolved.** pwrcal_mux_set_src() in the vendor CAL sets bit
 27 of a user mux when selecting source 0 and clears it when selecting

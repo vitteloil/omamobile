@@ -6,7 +6,7 @@ Keep this fork's coordination notes out of upstream PRs.
 
 ## Current hardware tests
 
-- [x] 60-minute USB s2idle passed on `134ab6009` (1 h 00 min 09 s).
+- [x] 60-minute USB s2idle passed on `d19d9a033` (1 h 00 min 09 s).
   Six successes, zero failures. See [results](NOTES.md#build-and-test-results).
 - [x] Battery test on 2027-01-01. Screen-off idle 319 mA, s2idle 199 mA.
   RTC wake succeeded on battery (7/7 overall). See [measurements](NOTES.md#build-and-test-results).
@@ -18,28 +18,28 @@ Keep this fork's coordination notes out of upstream PRs.
 - [x] Observe EINT mask on the phone without writes. RTC and Power both
   woke s2idle (20 successes total). Hardware mask zero at both boundaries.
 - [x] Compile and simulate EINT save, verify and rollback on kernel branch
-  hero2lte-deep-wake at e8bbf9395. No deployment or deep sleep test.
+  hero2lte-deep-wake at aa4f2c943. No deployment or deep sleep test.
 - [x] Cross-check the Samsung SYS_SLEEP index and firmware entry convention.
   The generic CPU idle helper would pass a null resume address.
-- [x] Exclude 132 mux status offsets (ba1666c22) and test Samsung CAL on
+- [x] Exclude 132 mux status offsets (2a139dfbb) and test Samsung CAL on
   the host. See [retention limits](PORT-PLAN.md#clock-replay-and-memory-retention-offline-only).
-- [x] Stage TOP gate restore after the main CMU pass (e4beeab12). Host tests
+- [x] Stage TOP gate restore after the main CMU pass (8fe024d01). Host tests
   cover CAL order and distinguish SICD PHY clock control from SYS_SLEEP.
-- [x] Prepare and verify 98 TOP gates on the development branch (a320e8604).
+- [x] Prepare and verify 98 TOP gates on the development branch (b984faaae).
   Test aborts and [Samsung firmware handoff](PORT-PLAN.md#top-preparation-and-samsung-firmware-handoff)
   on the host. Superseded for the seven remaining gates by the next change.
 - [x] Handle six camera gates, guard modem sharing and check eight TOP PLLs
-  in 480fa6307. See [host-only limits](PORT-PLAN.md#camera-gates-modem-sharing-and-top-plls).
+  in fdce1dec8. See [host-only limits](PORT-PLAN.md#camera-gates-modem-sharing-and-top-plls).
 - [x] Simulate [enable-only PLL recovery and display power checks](PORT-PLAN.md#pll-enable-recovery-and-display-power-checks)
-  on d83555383. No hardware run or domain power-up.
+  on b7fd3b91c. No hardware run or domain power-up.
 - [x] Trace [screen wake and PLL frequency recovery](PORT-PLAN.md#screen-wake-and-pll-frequency-recovery)
-  and simulate isolated restores and DRM failures through fbeb5dc90.
+  and simulate isolated restores and DRM failures through ca30e3a30.
 - [x] Establish DISP0 Q-channel and gate ownership, the verified
-  power-up path and active PLL lock-loss recovery on 39f3f74b7. See
+  power-up path and active PLL lock-loss recovery on 92b197110. See
   [DISP0 power-up and PLL restarts](PORT-PLAN.md#disp0-power-up-and-active-pll-restarts).
   Host simulation only.
 - [x] Implement the entry-side Q-channel parking, resolve the vendor
-  mux bit 27 as CAL's oscillator marker on a4708d729, and pin the
+  mux bit 27 as CAL's oscillator marker on e4cba1a5b, and pin the
   SYS_SLEEP evidence for sequencer-owned DISP0 power-down, MIF
   retention and internal wake masks. See
   [entry parking and table evidence](PORT-PLAN.md#entry-parking-and-sys_sleep-table-evidence).

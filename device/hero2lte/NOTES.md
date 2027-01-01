@@ -48,7 +48,7 @@ excluded and will be overwritten when the Arch root is installed.
 
 See [TODO.md](TODO.md) for active tests and outstanding work.
 
-### 2027-01-01 — Development kernel 7.3.0-rc6-omamobile-push1-g134ab6009e2a
+### 2027-01-01 — Development kernel 7.3.0-rc6-omamobile-push1-gd19d9a0332c7
 
 USB connected. The S2MPS16 RTC woke the phone from s2idle after 29 min 54 s
 (11:16:12 to 11:46:06 UTC, IRQ 49). Same boot, successes 4 to 5, failures 0.
@@ -65,7 +65,7 @@ were active and thawed, no failed units or watchdog timeout. The RCU timer
 ran at 12:49:48 and suppression was 0 at 12:49:54. USB remained connected.
 The fuel gauge exposes charge_now, capacity and temp for the battery test.
 
-### 2027-01-01 — Battery drain on 7.3.0-rc6-omamobile-push1-g134ab6009e2a
+### 2027-01-01 — Battery drain on 7.3.0-rc6-omamobile-push1-gd19d9a0332c7
 
 USB unplugged throughout. After 90 s settling, measured the MAX170xx QH
 charge_counter delta divided by elapsed hours. Display disabled at each
@@ -82,7 +82,7 @@ detection resumed. Current fell by 37.7% in this single sequential comparison.
 Awake samples were taken once per minute, sleep samples only at the boundaries.
 Radio state and temperature can affect this result. No runtime extrapolation.
 
-### 2027-01-01 — Suspend frequencies on development kernel 134ab6009
+### 2027-01-01 — Suspend frequencies on development kernel d19d9a033
 
 One USB trace recorded 65.7 s in machine_suspend. CPUs 1–7 each logged
 65.7 s of s2idle residency. CPU0 has its PSCI state disabled. It spent
@@ -109,7 +109,7 @@ A candidate with opp-suspend at 234/208 MHz compiled and passed targeted
 OPP schema validation. Only these two flags changed in the decoded DTB.
 The phone still runs the original kernel. No direct clock or rail changes.
 
-### 2027-01-01 — Wi-Fi and PCIe in s2idle, development kernel 134ab6009
+### 2027-01-01 — Wi-Fi and PCIe in s2idle, development kernel d19d9a033
 
 Six 307-second measurement windows on battery, in A B C C B A order.
 Display disabled, CPU policy states verified at 234/208 MHz during all
@@ -138,7 +138,7 @@ No deep sleep was attempted.
 
 ### 2027-01-01 — PMU readback and separate Power wake
 
-Kernel 7.3.0-rc6-omamobile-push1-g134ab6009e2a, USB connected. Temporary
+Kernel 7.3.0-rc6-omamobile-push1-gd19d9a0332c7, USB connected. Temporary
 hero2lte_wake module, one read per sample through the kernel PMU regmap.
 The external wake mask (0x060c) was 0 while awake, at entry and at exit
 in both cycles. GPA0-5, GPA1-6, GPA2-4 and GPA3-6 imply 0xbfefbfdf in
@@ -152,13 +152,13 @@ Same boot, successes 18 to 20, zero failures, no failed units. RCU monitoring
 restored. Probe unloaded and temporary module removed. The out-of-tree taint
 bit remains until reboot. No hardware writes from the probe. No flash.
 
-The development kernel candidate e8bbf9395 compiled for arm64 with W=1.
+The development kernel candidate aa4f2c943 compiled for arm64 with W=1.
 Strict checkpatch without sign-off and fake-regmap tests passed. No register
 writes or suspend-to-RAM transitions from this candidate have run on hardware.
 
 ### 2027-01-01 — Clock and memory retention model, host only
 
-Kernel ba1666c22 removes 105 TOP and 27 DISP0 mux status entries from the
+Kernel 2a139dfbb removes 105 TOP and 27 DISP0 mux status entries from the
 generic suspend cache. The clock and pinctrl objects built with W=1 using
 the display configuration. Strict checkpatch passed. The [CAL harness](retention/audit.py)
 passed 16 combinations of exit path, DISP0 power before and after, and
@@ -170,7 +170,7 @@ See the [remaining dependencies](PORT-PLAN.md#clock-replay-and-memory-retention-
 
 ### 2027-01-01 — TOP restore order and RAM boundary, host only
 
-Kernel e4beeab12 passed strict checkpatch and W=1 object builds for the
+Kernel 8fe024d01 passed strict checkpatch and W=1 object builds for the
 common, Exynos ARM64 and Exynos8890 clock drivers. The host harness compiles
 excerpts from both trusted trees. Eight kernel cases checked replay across
 two simulated caches, including a change between passes. Sixteen CAL sleep
@@ -180,7 +180,7 @@ See [RAM prerequisites](PORT-PLAN.md#top-replay-and-the-ram-resume-boundary).
 
 ### 2027-01-01 — TOP entry and firmware interface, host only
 
-Kernel a320e8604 passed strict checkpatch and W=1 clock object builds.
+Kernel b984faaae passed strict checkpatch and W=1 clock object builds.
 The harness passed 113 simulated entry cases, including all 98 possible
 single rejected enables, all seven blocked prerequisites, mixed initial
 states and a stuck rollback bit. The latter was detected, not repaired.
@@ -192,7 +192,7 @@ See [handoff evidence](PORT-PLAN.md#top-preparation-and-samsung-firmware-handoff
 
 ### 2027-01-01 — Camera gates, CP2AP and PLL checks, host only
 
-480fa6307 passed strict checkpatch and W=1 builds of the common, Exynos
+fdce1dec8 passed strict checkpatch and W=1 builds of the common, Exynos
 ARM64 and Exynos8890 clock objects. Host tests exercised all 104 rejected
 enables, six invalid camera selectors, CP2AP and its eight consumer routes,
 delayed or missing lock on eight TOP PLLs, a lock loss during preparation,
@@ -203,7 +203,7 @@ See [remaining risks](PORT-PLAN.md#camera-gates-modem-sharing-and-top-plls).
 
 ### 2027-01-01 — PLL enable recovery and display power, host only
 
-d83555383 passed strict checkpatch and W=1 clock object builds. A second
+b7fd3b91c passed strict checkpatch and W=1 clock object builds. A second
 host run passed with AddressSanitizer and UndefinedBehaviorSanitizer. The host
 suite simulated eight TOP PLL restarts and one DISP0 PLL restart. It tested
 rejected writes, lock timeout, conflicting mux status and two simultaneous
@@ -215,7 +215,7 @@ No firmware entry, PMU write, flash or physical screen test.
 
 ### 2027-01-01 — Screen wake and PLL frequency recovery, host only
 
-a72ce9163, f6aefb86f and fbeb5dc90 passed strict checkpatch and targeted
+25e752081, e3dd77b29 and ca30e3a30 passed strict checkpatch and targeted
 incremental ARM64 W=1 builds. Host tests passed normally and with ASan
 and UBSan. They simulated nine frequency restores, 28 ignored writes,
 48 DSI status combinations, failed power and reset callbacks and a
@@ -226,7 +226,7 @@ or deep sleep. See [scope and remaining risks](PORT-PLAN.md#screen-wake-and-pll-
 
 ### 2027-01-01 — DISP0 power-up and PLL restarts, host only
 
-Kernel 39f3f74b7 passed strict checkpatch and a targeted incremental
+Kernel 92b197110 passed strict checkpatch and a targeted incremental
 ARM64 W=1 build of the Samsung clock objects. The host suite passed
 normally and under ASan/UBSan. New cases: a full DISP0 power-up cycle
 (OPTION then CONFIG then the bounded STATUS poll) ending in a
@@ -245,7 +245,7 @@ all detected. No flash, phone test or deep sleep. See
 
 ### 2027-01-01 — Entry parking and SYS_SLEEP evidence, host only
 
-Kernel a4708d729 passed strict checkpatch and a targeted incremental
+Kernel e4cba1a5b passed strict checkpatch and a targeted incremental
 ARM64 W=1 build. The host suite passed normally and under ASan/UBSan.
 New source checks pin the kernel parking tables to the vendor
 disp0_prev(0) by name, order and offset, pin the CAL bit-27
@@ -274,13 +274,18 @@ personal-data check on every posted text was clean. No code change.
 ### 2027-01-01 — Branches on the forks
 
 Pushed after a personal-data pass. Kernel `vitteloil/linux-omamobile`:
-`hero2lte-deep-wake` (tip e4cba1a5b, tree unchanged from a4708d729; a
-pre-push identity rewrite moved 51 commits from a personal address to
-the GitHub noreply identity) and `omamobile-hero2lte-initial`
-(b3e7dd889). Device `vitteloil/omamobile`: `hero2lte-dev` (9e733c16),
-the 18 commits after the public `hero2lte` branch rebased onto it,
-with the flash staging path neutral (`C:\omamobile-flash`). Older
-local snapshot branches stay local.
+`hero2lte-deep-wake` (tip e4cba1a5b) and `omamobile-hero2lte-initial`
+(b3e7dd889). A pre-push identity rewrite moved 51 commits from a
+personal address to the GitHub noreply identity, so earlier local
+copies of these notes may cite pre-rewrite ids (134ab6009 ->
+d19d9a033, 39f3f74b7 -> 92b197110, a4708d729 -> e4cba1a5b); the notes
+above were updated to the rewritten ids, and the branch tree matches
+the pre-rewrite a4708d729. After the rewrite the branch shares 101
+commits with the public `hero2lte` branch. Device
+`vitteloil/omamobile`: `hero2lte-dev` (9e733c16), the 18 commits after
+the public `hero2lte` branch rebased onto it, with the flash staging
+path neutral (`C:\omamobile-flash`). Older local snapshot branches stay
+local.
 
 ### 2027-01-01 — Minimal Edge branch b3e7dd889
 
