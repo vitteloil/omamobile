@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Incremental development builds only. Reuse bin/omamobile's Docker environment.
+set -euo pipefail
+die() { echo "build: $*" >&2; exit 2; }
+root=$(git -C "$(dirname "$(realpath "$0")")" rev-parse --show-toplevel)
+cd "$root"
+: "${KERNEL_DIR:?set KERNEL_DIR to the kernel worktree}"
+: "${KERNEL_OUT:?set KERNEL_OUT to its configured output}"
+: "${DEVICE:?set DEVICE to the configured device}"
+(( $# )) || die "pass one or more targets: path/file.o, vendor/board.dtb, Image.gz, modules"
+source omamobile.conf
+if [[ -f omamobile.local.conf ]]; then source omamobile.local.conf; fi
+export KERNEL_DIR KERNEL_OUT DEVICE
+[[ $KERNEL_DIR =~ ^/[a-zA-Z0-9_./+-]+$ && $KERNEL_OUT =~ ^/[a-zA-Z0-9_./+-]+$ &&
+   $KERNEL_DIR == "$(realpath -e "$KERNEL_DIR")" && $KERNEL_OUT == "$(realpath -e "$KERNEL_OUT")" ]] ||
+    die "use absolute canonical Linux paths without spaces"
+[[ $JOBS =~ ^[1-9][0-9]*$ ]] || die "invalid JOBS"
+[[ -s $KERNEL_OUT/.config && -s $KERNEL_OUT/include/config/auto.conf &&
+   $KERNEL_OUT/source -ef $KERNEL_DIR ]] || die "wrong worktree or unconfigured output; check the pair before running bin/omamobile kernel"
+[[ $KERNEL_OUT/.config -nt $KERNEL_OUT/include/config/auto.conf ]] &&
+    die "configuration changed; finish configuring first"
+for target do
+    case $target in
+        Image.gz|modules) ;;
+        *) [[ $target =~ ^[[:alnum:]_+.-]+(/[[:alnum:]_+.-]+)+\.(o|dtb|dtbo)$ &&
+              $target != *..* && $target != -* && $target != */-* ]] || die "unsupported target: $target" ;;
+    esac
+done
+exec 9>"$KERNEL_OUT/.omamobile-incremental.lock"
+flock -n 9 || die "another incremental build owns this output"
+# Quote only validated paths and targets in the command passed to kernel-run.
+printf -v targets ' %q' "$@"
+time bin/omamobile kernel-run "
+set -eu
+test \"\$PWD\" = '$KERNEL_DIR'
+out='$KERNEL_OUT'
+expected=\$(sed -n 's/^CONFIG_CC_VERSION_TEXT=\"\(.*\)\"$/\1/p' \"\$out/.config\")
+test \"\$(clang --version | head -1)\" = \"\$expected\" || { echo 'clang changed; reconfigure in a matching output' >&2; exit 2; }
+if command -v ccache >/dev/null; then
+    export CCACHE_DIR=\$(dirname \"\$out\")/.omamobile-ccache
+    mkdir -p \"\$CCACHE_DIR\"
+    export CCACHE_MAXSIZE=5G
+    # Keep CC=clang in .cmd files. A separate CC='ccache clang' invalidates warm objects.
+    shim=\$(mktemp -d)
+    ln -s \"\$(command -v ccache)\" \"\$shim/clang\"
+    export PATH=\$shim:\$PATH
+    ccache -s
+fi
+make ARCH=arm64 LLVM=1 O=\"\$out\" -j$JOBS $targets
+if command -v ccache >/dev/null; then ccache -s; fi
+"

@@ -12,6 +12,8 @@ Omamobile runs native Omarchy (Arch Linux ARM, Hyprland, Omarchy's packages) on 
 - **Issues, comments and pushes are public:** show the human the text and wait for a yes before you post, assign or push. Never include firmware, NVRAM, a MAC address, a serial number, EFS data or keys.
 - Their settings are for the S7. Check battery, charging, voltage and panel values against Samsung's `hero2lte` files before using them.
 
+**Local phone tests (this fork only).** Whenever the human needs to act on the phone (press Power, unplug or reconnect USB, check the screen, etc.), post the exact instruction in chat and immediately announce it aloud in French on the Windows host. Play several audible beeps, spaced apart, so the human can hear them while busy. Repeat the spoken prompt and beeps at reasonable intervals while waiting. Stop as soon as the action is detected, acknowledged or cancelled. If audio is unavailable, say so in chat. Never assume that a prompt was heard or that the action was done.
+
 ## 1. Safety rules (non-negotiable)
 
 - **Ask the human before every reboot, flash, `push`, overlay boot or irreversible write.** That includes RPMB writes, a first `storageproxyd` run, `devinfo` and anything under `/dev/sd*`. The one exception is `omamobile-fp`'s own start at boot (fingerprint below): its storageproxyd runs by default. The phone is real hardware with calibration data that can't be replaced, and a human has to be ready to recover it.
@@ -39,6 +41,8 @@ Omamobile runs native Omarchy (Arch Linux ARM, Hyprland, Omarchy's packages) on 
 
 ## 2. Workflow
 
+- **Kernel builds (this fork):** use [.agents/skills/omamobile-kernel-build/SKILL.md](.agents/skills/omamobile-kernel-build/SKILL.md) for incremental builds, object reuse and cache checks. Keep PR and release outputs separate.
+
 - **Read before you touch anything:**
   1. the subsystem's plan in `device/<codename>/*-PLAN.md`: its status line names the kernel branch, the worktree (`~/omamobile-kernel/wt-<subsystem>`) and the output directory (`out-<subsystem>`);
   2. the newest entries in [NOTES.md](device/cheetah/NOTES.md);
@@ -48,6 +52,7 @@ Omamobile runs native Omarchy (Arch Linux ARM, Hyprland, Omarchy's packages) on 
 - **Work offline and hand the human a runbook.** Write the code, build it, and run checkpatch, `W=1` and `dt-validate` yourself. Then add a gated runbook to the plan: the commands, Expect/Pass, a **stop condition**, a Rollback and a risk level for each step, read-only steps first. The human runs or approves each step. Record the results in the plan with the date and the kernel release (`uname -r`).
 - **Build with an explicit worktree and output directory:** `KERNEL_DIR=~/omamobile-kernel/wt-X KERNEL_OUT=~/omamobile-kernel/out-X bin/omamobile kernel`. Other agents build in parallel, and a shared output directory mixes their builds. On setups from before 2026-10-29 the kernel tree is `~/android/mainline`: use whichever exists (the tools find either).
 - **Kernel branches:** one subsystem per branch (`omamobile-<subsystem>`). `omamobile` on GitHub is the one source of the release kernel: community pull requests land there as rebase merges, the maintainer's curated, signed-off commits land as a fast-forward of a local release branch built on the current `github/omamobile` (`tools/publish-kernel`), and releases are tags on it (`kernel-<YYYY.MM.DD>`, [RELEASES](docs/RELEASES.md) §8). It is never rewritten or force-pushed. `omamobile-int` is a local integration branch for test kernels only, no longer published and no release source. Don't rebase or force-push branches someone else is merging from.
+- **Credit the original work before committing or opening a PR.** Trace copied or adapted code, device trees, bindings and commit text to the original patch, including work brought in through a fork or an AI assistant. Preserve licence and copyright notices. When carrying a patch, keep its author and existing sign-offs, link the original posting or commit with `Link:` and describe local changes in brackets. For a new patch based on earlier work, name the authors, explain what was reused and link the sources in the commit message. Check the actual diff against the sources, credit contributors in the PR and flag uncertain provenance before publishing. Never invent a sign-off or a review tag.
 - **Commit messages:**
   - Kernel commits are upstream-style: the subsystem prefix from `git log --oneline <file>`, the why, and the evidence. AI agents never add `Signed-off-by:` (`Documentation/process/coding-assistants.rst`): the human signs off.
   - This repository uses an area prefix (`omamobile-gnss: …`, `device-cheetah 0.1.15: …`, `DISPLAY-PLAN: …`), a body that explains why, and the attribution trailer the session asks for.

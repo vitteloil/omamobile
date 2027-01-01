@@ -1,0 +1,4 @@
+interface:
+  display_name: "Omamobile kernel builds"
+  short_description: "Reuse kernel objects and validate incremental builds"
+  default_prompt: "Use $omamobile-kernel-build to build and verify the smallest useful target for this change."
