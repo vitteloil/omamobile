@@ -144,6 +144,44 @@ state. A future platform entry must preserve the CPU context, supply a
 valid physical resume address, and unwind both an early return and a real
 resume. No firmware call was issued in this investigation.
 
+### Clock replay and memory retention (offline only)
+
+Kernel branch `hero2lte-deep-wake`, worktree `wt-deep-wake`, output
+`out-deep-wake`. The branch has no platform suspend backend.
+
+The [Samsung CAL sources maintained by 8890dev](https://github.com/8890dev/android_kernel_samsung_universal8890/tree/cm-14.1_old_201707/drivers/soc/samsung/pwrcal/S5E8890)
+provide the reference sequence. Compare S5E8890-syspwr.c with both SFR
+headers and Ivaylo Ivanov's Exynos8890 clock driver. From the project root,
+use a **trusted** local copy of that CAL directory. The test compiles and
+executes extracted C functions on the host. It needs Python 3 and a C11
+compiler. No device or privileges are required.
+
+```sh
+python3 device/hero2lte/retention/audit.py "$CAL_DIR" "$KERNEL_DIR"
+```
+
+- The generic Samsung syscore callback replays entire saved words. Kernel
+  ba1666c22 excludes mux status from TOP and DISP0. A remaining issue is
+  that Samsung saves 98 TOP muxes with mask 0xffdfffff and restores bit 21
+  separately **after** the main replay. Seven more gates are enabled outside
+  that split list, including CP2AP_MIF_CLK_USER. Check their ownership and
+  the NSL access convention before implementing the sequence. Equal relative
+  offsets alone do not prove access rights.
+- CAL tests the low nibble of DISP0_STATUS against 0xf at both boundaries.
+  A domain off at save has no valid snapshot even if powered on at resume.
+  Resolve power-domain access before touching that CMU in syscore.
+- SYS_SLEEP programs MIF and DDRPHY retention and power fields to 3 while
+  PAD_RETENTION_MIF is 0. The sequence also programs CENTRAL_SEQ_MIF_OPTION
+  and WAKEUP_MASK_MIF, clears MEMORY_TOP_OPTION bit 4 and clears MIF
+  sequencer configuration bit 16. Both exit paths set those bits again.
+  These are vendor target states, not a rollback of arbitrary prior values.
+  Normal resume may release pads. Early wake takes a separate path.
+- The harness models symbolic registers without timing or aliasing. Hardware
+  clock gating, LPI, pad release, idle clock-down and firmware are stubbed.
+  Modem audio is off. No proof yet of DREX self-refresh, PLL lock, regulator
+  sequencing or firmware restoring usable RAM before cpu_resume. Establish
+  that contract before implementing any MIF writes. Do not run a device test.
+
 ### Before attempting deep sleep
 
 1. Trace the computed mask and verify the PMU mapping without writing it.

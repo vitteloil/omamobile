@@ -171,6 +171,18 @@ The development kernel candidate e8bbf9395 compiled for arm64 with W=1.
 Strict checkpatch without sign-off and fake-regmap tests passed. No register
 writes or suspend-to-RAM transitions from this candidate have run on hardware.
 
+### 2027-01-01 — Clock and memory retention model, host only
+
+Kernel ba1666c22 removes 105 TOP and 27 DISP0 mux status entries from the
+generic suspend cache. The clock and pinctrl objects built with W=1 using
+the display configuration. Strict checkpatch passed. The [CAL harness](retention/audit.py)
+passed 16 combinations of exit path, DISP0 power before and after, and
+initial gate state. It checked the 98 split TOP gates and 26 MIF/DDRPHY
+SYS_PWR values. Negative controls rejected the old kernel list, a zeroed
+DDRPHY retention value and omitted early-wake gate restore. These results
+cover reference code on a host. No flash, deep wake or power measurement.
+See the [remaining dependencies](PORT-PLAN.md#clock-replay-and-memory-retention-offline-only).
+
 ### 2027-01-01 — Minimal Edge branch b3e7dd889
 
 Built 22 Exynos DTs with W=1 and dtbs_check without new warnings. Samsung
