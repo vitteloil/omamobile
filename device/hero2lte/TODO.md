@@ -6,10 +6,8 @@ Keep this fork's coordination notes out of upstream PRs.
 
 ## Current hardware tests
 
-- [ ] **Running** — 60-minute s2idle on USB, development kernel `134ab6009`.
-  RTC alarm set for 12:49:18 UTC. Check actual entry and exit, same boot,
-  suspend counters (started at 5 successes, 0 failures), USB, Wi-Fi, service
-  health and RCU stall detection after 30 seconds. Record any transient errors.
+- [x] 60-minute USB s2idle passed on `134ab6009` (1 h 00 min 09 s).
+  Six successes, zero failures. See [results](NOTES.md#build-and-test-results).
 - [ ] **Next** — battery drain with USB unplugged. Plan the wake and reconnection
   first. Prompt the operator by voice and beeps when needed. Record elapsed time,
   charge counter if available, capacity, temperature and wake reason. Compare

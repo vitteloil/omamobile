@@ -72,6 +72,14 @@ USB networking, SSH and Wi-Fi returned. RCU stall detection resumed after
 but were running and thawed on inspection. Wi-Fi Direct logged an unsupported
 registration. No failed units. This does not measure battery drain.
 
+The one-hour run on the same kernel entered s2idle at 11:49:09 UTC and
+woke at 12:49:18 UTC via IRQ 49 (1 h 00 min 09 s). Same boot, successes
+5 to 6, failures 0. USB responded within 11 seconds, SSH and Wi-Fi returned.
+The same transient systemd and Wi-Fi Direct errors recurred. Both user units
+were active and thawed, no failed units or watchdog timeout. The RCU timer
+ran at 12:49:48 and suppression was 0 at 12:49:54. USB remained connected.
+The fuel gauge exposes charge_now, capacity and temp for the battery test.
+
 ### 2027-01-01 — Minimal Edge branch b3e7dd889
 
 Built 22 Exynos DTs with W=1 and dtbs_check without new warnings. Samsung
