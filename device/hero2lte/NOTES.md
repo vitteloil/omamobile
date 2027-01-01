@@ -239,6 +239,25 @@ ready data lane and a duplicate clock unwind. The source checks include
 Samsung DISP0 power sequencing and panel delays. No flash, phone test
 or deep sleep. See [scope and remaining risks](PORT-PLAN.md#screen-wake-and-pll-frequency-recovery).
 
+### 2027-01-01 — DISP0 power-up and PLL restarts, host only
+
+Kernel 39f3f74b7 passed strict checkpatch and a targeted incremental
+ARM64 W=1 build of the Samsung clock objects. The host suite passed
+normally and under ASan/UBSan. New cases: a full DISP0 power-up cycle
+(OPTION then CONFIG then the bounded STATUS poll) ending in a
+stopped-PLL frequency restore and the Q-channel snapshot replay;
+power-up timeout, rejected OPTION and CONFIG writes, PMU read errors
+and partial states all keep the CMU untouched; an ambiguous PLL vetoes
+replay after a successful power-up; eleven restart scenarios cover
+enabled-unlocked and drifted isolated PLLs, consumer and unknown-field
+vetoes, dropped disable and enable writes, lock timeout, a
+firmware-enabled PLL recovered back to stopped and the audio CON2
+veto; plus the DISP PLL restart while the domain stays up. Five
+temporary regressions (inverted isolation veto, unverified disable,
+zeroed poll limit, wrong OPTION register, removed replay hook) were
+all detected. No flash, phone test or deep sleep. See
+[scope and limits](PORT-PLAN.md#disp0-power-up-and-active-pll-restarts).
+
 ### 2027-01-01 — Minimal Edge branch b3e7dd889
 
 Built 22 Exynos DTs with W=1 and dtbs_check without new warnings. Samsung

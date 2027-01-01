@@ -392,6 +392,65 @@ relying on recovery. This trace does not cover simpledrm.
 Based on Samsung CAL as preserved by 8890dev, Ivaylo Ivanov's clock
 work and the display work of Wilson Ying and vitteloil.
 
+### DISP0 power-up and active PLL restarts
+
+Kernel 39f3f74b7 on hero2lte-deep-wake. Host simulation only; the
+platform suspend backend is still absent and deep sleep stays disabled.
+
+**Q-channel and gate ownership.** The vendor disp0_prev/disp0_post
+hooks run inside CAL, called by blkpwr_disable/blkpwr_enable in the
+vendor PMU driver: the kernel, not the firmware, owns the DISP0
+Q-channel, manual-gate and DRCG writes around a power transition. The
+PMU sequencer owns only DISP0_CONFIGURATION/STATUS. This kernel
+already programs the QCH and QSTATE registers to QCH_DIS/0 for every
+CMU at boot in exynos8890_init_clocks, and disp0_clk_regs contains
+all QCH_CTRL_*, QSTATE_CTRL_* and CG_CTRL_MAN_* words, so the
+snapshot replay restores that boot contract after a power cycle. The
+replay deliberately does not write the vendor disp0_post values
+(HWACG_QCH_ENABLE 0x000F1001, QSTATE 0x3, DRCG 0x3f); the harness
+pins both the vendor constants and their absence from the driver.
+DISP0_DRCG_EN lives in SYSREG_DISP0, outside every CMU cache, and
+keeps its hardware default, the state this board boots with.
+
+**Power-up path.** samsung_clk_replay gained an optional power_on
+hook, attempted only when a saved CMU reports power off on mem
+resume. exynos8890_disp0_power_on mirrors the vendor sequence
+through the always-on non-sleeping PMU regmap: DISP0_OPTION (0x4088)
+= 0x2 with readback, DISP0_CONFIGURATION (0x4080) low nibble set to
+0xF with readback, then DISP0_STATUS (0x4084) polled until 0xF within
+the vendor's 10000-iteration bound. Any failure, including a partial
+state rejected earlier by power_state, leaves the CMU skipped with a
+diagnostic; the screen stays dark but the rest of the replay runs.
+Power-up alone does not prove link timing or a first frame; those
+still need a hardware wake test.
+
+**Active PLL recovery.** exynos8890_restore_pll now classifies each
+TOP and DISP0 PLL on mem resume:
+
+| Live state | Snapshot | Isolated on oscclk | Action |
+|---|---|---|---|
+| stopped | valid | yes | reprogram, enable if saved enabled (as before) |
+| enabled, intact, locked | valid | not checked | accept after the stability wait |
+| enabled, intact, never locks | valid | yes | verified disable, re-enable, wait |
+| enabled, known fields drifted | valid | yes | verified disable, reprogram, re-enable, wait |
+| enabled, any drift | valid | no | reject: a consumer may be on the PLL |
+| any | drift outside P/M/S, bit 26, bit 5, audio K | any | reject: analogue settings are never guessed |
+| any | enabled but unlocked, or a conflicting timer | any | reject |
+
+Every write is read back; the disable step is verified before any
+reprogramming; both recovery passes re-check isolation immediately
+before the enable. The entry side is unchanged: top_plls still
+refuses suspend on an unlocked PLL instead of restarting one live.
+A restart is a sampled guarantee: the mux status can change between
+the check and the write.
+
+Remaining before any deep test: the entry-side Q-channel parking
+(disp0_prev equivalent) with the vendor mux bit-27 writes still
+unverified, DREX self-refresh evidence, and hardware validation of
+power-up, link timing and first frame. The board DT has no DISP0
+genpd; if power_on fails, later DRM resume could still touch the
+unpowered CMU, which the decon8890 enabled guards only partly cover.
+
 ### Before attempting deep sleep
 
 1. Trace the computed mask and verify the PMU mapping without writing it.

@@ -34,10 +34,16 @@ Keep this fork's coordination notes out of upstream PRs.
   on d83555383. No hardware run or domain power-up.
 - [x] Trace [screen wake and PLL frequency recovery](PORT-PLAN.md#screen-wake-and-pll-frequency-recovery)
   and simulate isolated restores and DRM failures through fbeb5dc90.
-- [ ] Establish DISP0 Q-channel and secure gate ownership, verify actual
-  power-up, link timing and first frame. Define recovery for active PLL
-  lock loss and unknown register changes. Find PMU or firmware
-  evidence for DREX self-refresh and verify internal wake routing. Keep deep disabled until
+- [x] Establish DISP0 Q-channel and gate ownership, the verified
+  power-up path and active PLL lock-loss recovery on 39f3f74b7. See
+  [DISP0 power-up and PLL restarts](PORT-PLAN.md#disp0-power-up-and-active-pll-restarts).
+  Host simulation only, including the entry-side gap below.
+- [ ] Verify actual DISP0 power-up, link timing and first frame on the
+  phone after a deep wake, and implement the entry-side Q-channel
+  parking (disp0_prev equivalent; the vendor mux bit-27 writes are
+  still unverified).
+- [ ] Find PMU or firmware evidence for DREX self-refresh and verify
+  internal wake routing. Keep deep disabled until
   [the retention and recovery gates](PORT-PLAN.md#before-attempting-deep-sleep) pass.
 - [ ] Prototype PCIe suspend/resume with error recovery on a separate development
   branch. Test link training, Wi-Fi reconnect and energy including transitions.

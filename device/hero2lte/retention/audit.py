@@ -3,6 +3,7 @@
 """Compile trusted Samsung CAL excerpts with simulated registers on the host."""
 
 import argparse
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -100,10 +101,29 @@ def clocks(source, header, driver):
               "display power check missing")
         if not index:
             check("exynos8890_disp0_resume_start" in info, "display PLL hook missing")
+            check(re.search(r"\.power_on\s*=\s*exynos8890_disp0_power_on,", info),
+                  "DISP0 power-up hook missing")
+        else:
+            check("power_on" not in info, "DISP1 has no CMU node to power up")
     defs = "\n".join(f"#define {key} {value}" for key, value in offsets.items())
     defs += "\n" + "\n".join(re.findall(r"^#define TOP_PLL_.*$", driver, re.M))
+    defs += "\n" + "\n".join(re.findall(r"^#define DISP0_PMU_.*$", driver, re.M))
     disp = [extract(driver, f"static const unsigned long disp{i}_clk_regs[]", "\n};")
             for i in (0, 1)]
+    # Snapshot replay, not the vendor disp0_post values, owns Q-channel state.
+    check(all(name in disp[0] for name in
+              ("QCH_CTRL_DECON0", "QCH_CTRL_DSIM0", "QSTATE_CTRL_DECON0",
+               "QSTATE_CTRL_DSIM0", "QSTATE_CTRL_MIPI_DPHY_M4S0",
+               "CG_CTRL_MAN_OSCCLK")),
+          "DISP0 snapshot no longer covers the Q-channel and gate controls")
+    check("HWACG_QCH_ENABLE" not in driver and "0x000F1001" not in driver and
+          "0x000f1001" not in driver and "DISP0_DRCG_EN" not in driver,
+          "vendor HWACG or DRCG programming leaked into the clock driver")
+    ordered(driver, "static int exynos8890_disp0_power_on(",
+            "DISP0_PMU_OPTION", "DISP0_PMU_CONFIG", "DISP0_PMU_STATUS")
+    power_on = extract(driver, "static int exynos8890_disp0_power_on(", "\n}")
+    check("DISP0_PMU_POLL_LIMIT" in power_on and "cpu_relax()" in power_on,
+          "unbounded DISP0 power-up poll")
     return "\n".join([defs, top, *disp, "static const u32 expected[] = {" + ",".join(names) + "};",
                       "static const u32 enable[] = {" + ",".join(enabled) + "};",
                       extract(driver, "static u32 exynos8890_top_late_mask(", "\n}"),
@@ -115,6 +135,7 @@ def clocks(source, header, driver):
                       extract(driver, "static int exynos8890_display_power(", "\n}"),
                       extract(driver, "static int exynos8890_disp0_power(", "\n}"),
                       extract(driver, "static int exynos8890_disp1_power(", "\n}"),
+                      extract(driver, "static int exynos8890_disp0_power_on(", "\n}"),
                       extract(driver, "static int exynos8890_disp0_resume_start(", "\n}"),
                       extract(driver, "static int exynos8890_top_plls(", "\n}"),
                       extract(driver, "static int exynos8890_top_resume_start(", "\n}"),
@@ -125,6 +146,10 @@ def clocks(source, header, driver):
 
 def restore_test(common, top):
     check("cache->power_state = cmu->power_state;" in common, "power check not registered")
+    check("cache->power_on = cmu->power_on;" in common, "power-on hook not registered")
+    check("cache->power_on()" in
+          extract(common, "static void samsung_clk_replay(bool unwind)\n{", "\n}"),
+          "replay does not attempt DISP0 power-up")
     check("cache->resume_start = cmu->resume_start;" in common, "resume check not registered")
     check("cache->prepare_sleep = cmu->prepare_sleep;" in common, "preparation not registered")
     check("cache->late_mask = cmu->late_mask;" in common, "mask not registered")
@@ -245,6 +270,16 @@ def display_power(cal):
             "CG_CTRL_MAN_SCLK_DECON0_VCLK0,", "CG_CTRL_MAN_PHYCLK_MIPIDPHY0,",
             "CG_CTRL_MAN_OSCCLK,", "QCH_CTRL_DECON0,", "QCH_CTRL_DSIM0,",
             "QSTATE_CTRL_DSIM0,", "QSTATE_CTRL_DECON0,", "QSTATE_CTRL_MIPI_DPHY_M4S0,")
+    check("pwrcal_setf(DISP0_OPTION, 0, 0xFFFFFFFF, 0x2)" in pmu,
+          "vendor DISP0 option write changed")
+    check("timeout > 10000" in common, "vendor power poll bound changed")
+    cmusfr = (cal / "S5E8890-cmusfr.h").read_text()
+    check(re.search(r"#define\s+HWACG_QCH_ENABLE\s+\(0x000F1001\)", cmusfr) and
+          re.search(r"#define\s+HWACG_QSTATE_CLOCK_ENABLE\s+\(0x00000003\)", cmusfr),
+          "vendor HWACG constants changed")
+    check(re.search(r"#define\s+DISP0_DRCG_EN\s+"
+                    r"\(\(void \*\)\(SYSREG_DISP0_BASE \+ 0x0200\)\)", cmusfr),
+          "vendor DISP0 DRCG register changed")
     print("PASS: Samsung DISP0 status check and Q-channel ordering in source")
 
 
@@ -309,8 +344,9 @@ def main():
             display_power(args.cal)
             (path / "handoff.h").write_text(handoff(args.vendor, args.kernel))
             tests.append("handoff.c")
+        cflags = os.environ.get("RETENTION_CFLAGS", "").split()
         for test in tests:
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Werror", "-I", tmp,
+            subprocess.run(["cc", "-std=c11", "-Wall", "-Werror", *cflags, "-I", tmp,
                             str(Path(__file__).with_name(test)), "-o", str(path / "test")],
                            check=True)
             subprocess.run([str(path / "test")], cwd=tmp, check=True)

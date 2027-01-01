@@ -27,22 +27,67 @@ typedef uint32_t u32;
 #define PM_SUSPEND_MEM 3
 #define __iomem
 #define __initconst
-#define regmap_write(...) assert(0)
-struct regmap { int status[2]; };
+struct regmap {
+    int status[2];
+    unsigned config, option;
+    int writes, polls, power_after, fail_write, seq_len;
+    unsigned seq[2];
+};
 static struct regmap pmu, *exynos8890_display_pmu = &pmu;
 static bool display;
 static unsigned *recover;
 static int attempts, lock_after;
 static unsigned *program[4], values[4], steps, programmed, drop_step;
+static bool no_lock;
 static unsigned screen[2][0x10000 / 4], access_count[2];
 
 static int regmap_read(struct regmap *map, u32 offset, unsigned *value)
 {
-    assert(map == &pmu && (offset == 0x4084 || offset == 0x41a4));
+    assert(map == &pmu);
+    if (offset == 0x4080) {
+        *value = map->config;
+        return 0;
+    }
+    if (offset == 0x4088) {
+        *value = map->option;
+        return 0;
+    }
+    assert(offset == 0x4084 || offset == 0x41a4);
+    if (offset == 0x4084) {
+        map->polls++;
+        if (map->power_after > 0 && !--map->power_after)
+            map->status[0] = 15;
+    }
     int status = map->status[offset == 0x41a4];
     if (status < 0)
         return status;
     *value = status;
+    return 0;
+}
+
+static void pmu_record(unsigned offset)
+{
+    assert(pmu.seq_len < (int)ARRAY_SIZE(pmu.seq));
+    pmu.seq[pmu.seq_len++] = offset;
+    pmu.writes++;
+}
+
+static int regmap_write(struct regmap *map, u32 offset, unsigned value)
+{
+    assert(map == &pmu && offset == 0x4088);
+    pmu_record(offset);
+    if (pmu.writes != pmu.fail_write)
+        map->option = value;
+    return 0;
+}
+
+static int regmap_update_bits(struct regmap *map, u32 offset, u32 mask,
+                              unsigned value)
+{
+    assert(map == &pmu && offset == 0x4080 && mask == 15);
+    pmu_record(offset);
+    if (pmu.writes != pmu.fail_write)
+        map->config = (map->config & ~mask) | (value & mask);
     return 0;
 }
 
@@ -71,6 +116,7 @@ struct samsung_clock_reg_cache {
     int (*resume_start)(const struct samsung_clock_reg_cache *);
     bool skipped;
     int (*power_state)(void);
+    int (*power_on)(void);
 };
 static struct samsung_clock_reg_cache caches[2];
 #define list_for_each_entry(c, head, node) \
@@ -103,13 +149,13 @@ static void writel(u32 value, void *p)
 {
     if (display)
         check_access(p);
-    if (steps) {
-        assert(programmed < steps && p == program[programmed]);
+    if (steps && programmed < steps) {
+        assert(p == program[programmed]);
         assert(value == values[programmed]);
         if (++programmed == drop_step)
             return;
         *(u32 *)p = value;
-        if (programmed == steps && (value & BIT(31))) {
+        if (!no_lock && (value & BIT(31))) {
             delayed = p;
             delay = 4;
         }
@@ -354,20 +400,163 @@ static void recovery_tests(void)
         assert(*recover == (BIT(31) | BIT(29) | 0x1234));
         delayed = recover = NULL;
     }
-    /* Reject the batch before touching BUS0 if a later PLL is unsafe. */
+    /* The batch is rejected before any write if a later PLL is unsafe. */
     unsigned *bus0 = &regs[BUS0_PLL_CON0 / 4], *bus1 = &regs[BUS1_PLL_CON0 / 4];
     *bus0 = *bus1 = 0x1234;
-    recover = bus0;
+    recover = NULL;
     attempts = 0;
     regs[BUS1_PLL_LOCK / 4]++;
     assert(exynos8890_top_resume_start(caches) == -EIO && !attempts);
     regs[BUS1_PLL_LOCK / 4]--;
+    /* An enabled but unlocked isolated PLL is restarted, enable included. */
+    program[0] = bus0;
+    values[0] = 0x1234 | BIT(31);
+    program[1] = bus1;
+    values[1] = 0x1234;
+    program[2] = bus1;
+    values[2] = 0x1234 | BIT(31);
+    steps = 3;
+    programmed = 0;
     *bus1 |= BIT(31);
-    assert(exynos8890_top_resume_start(caches) == -ETIMEDOUT && !attempts);
-    recover = NULL;
-    *bus0 |= BIT(31) | BIT(29);
-    *bus1 |= BIT(29);
-    puts("PASS: eight enable-only recoveries, mux/lock/config vetoes, rejected writes and timeouts");
+    assert(exynos8890_top_resume_start(caches) > 0 && programmed == 3);
+    assert(*bus0 == (0x1234 | BIT(31) | BIT(29)) && *bus1 == *bus0);
+    /* The same restart is vetoed when the mux status leaves the oscillator. */
+    *bus1 &= ~BIT(29);
+    programmed = 0;
+    regs[CLK_STAT_MUX_BUS0_PLL / 4 + 1] = BIT(13);
+    assert(exynos8890_top_resume_start(caches) == -ETIMEDOUT && !programmed);
+    regs[CLK_STAT_MUX_BUS0_PLL / 4 + 1] = BIT(12);
+    steps = programmed = 0;
+    delayed = NULL;
+    puts("PASS: eight enable-only recoveries, mux/lock/config vetoes, rejected writes and restarts");
+}
+
+static void restart_tests(void)
+{
+    /* Representative 26 MHz rates; the lock timer is P * 150, audio P * 3000. */
+    static const unsigned rates[8][3] = {
+        {528, 13, 0}, {400, 13, 0}, {336, 13, 0}, {288, 4, 0},
+        {184, 4, 0}, {131, 4, 0}, {46, 1, 1}, {129, 4, 0},
+    };
+    unsigned con0[8], audk = (uint16_t)-30247;
+
+    for (unsigned i = 0; i < 8; i++) {
+        unsigned off = BUS0_PLL_CON0 + i * 0x20;
+        con0[i] = (rates[i][0] << 16) | (rates[i][1] << 8) | rates[i][2] |
+                  BIT(5) | BIT(31) | BIT(29);
+        regs[i * 8] = rates[i][1] * (i == 6 ? 3000 : 150);
+        regs[off / 4] = con0[i];
+        regs[(off + 4) / 4] = i == 6 ? audk : 0;
+        regs[(off + 8) / 4] = 0;
+        regs[CLK_CON_MUX_BUS0_PLL / 4 + i] = BIT(21);
+        regs[CLK_STAT_MUX_BUS0_PLL / 4 + i] = BIT(12);
+    }
+    samsung_clk_save(regs, NULL, snapshot, ARRAY_SIZE(snapshot));
+
+    unsigned *con = &regs[BUS1_PLL_CON0 / 4];
+    unsigned target = con0[1] & ~(BIT(31) | BIT(29));
+    unsigned drifted = (target & ~(0x3fu << 8)) | ((rates[1][1] + 1) << 8);
+
+    /* Enabled with intact controls but no lock: verified disable and enable. */
+    *con = target | BIT(31);
+    program[0] = con;
+    values[0] = target;
+    program[1] = con;
+    values[1] = target | BIT(31);
+    steps = 2;
+    programmed = 0;
+    assert(exynos8890_top_resume_start(caches) > 0 && programmed == 2);
+    assert(*con == con0[1]);
+
+    /* A drifted P divider is reprogrammed through the same restart. */
+    *con = drifted | BIT(31) | BIT(29);
+    program[0] = con;
+    values[0] = drifted | BIT(29);
+    program[1] = con;
+    values[1] = target;
+    program[2] = con;
+    values[2] = target | BIT(31);
+    steps = 3;
+    programmed = 0;
+    assert(exynos8890_top_resume_start(caches) > 0 && programmed == 3);
+    assert(*con == con0[1]);
+
+    /* A drifted running PLL that still feeds its mux is rejected untouched. */
+    *con = drifted | BIT(31) | BIT(29);
+    steps = programmed = 0;
+    regs[CLK_CON_MUX_BUS0_PLL / 4 + 1] |= BIT(12);
+    assert(exynos8890_top_resume_start(caches) == -EIO);
+    regs[CLK_CON_MUX_BUS0_PLL / 4 + 1] &= ~BIT(12);
+    regs[CLK_STAT_MUX_BUS0_PLL / 4 + 1] = BIT(13);
+    assert(exynos8890_top_resume_start(caches) == -EIO);
+    regs[CLK_STAT_MUX_BUS0_PLL / 4 + 1] = BIT(12);
+    assert(*con == (drifted | BIT(31) | BIT(29)));
+
+    /* Drift outside the known fields is never reprogrammed. */
+    *con = con0[1] | BIT(7);
+    assert(exynos8890_top_resume_start(caches) == -EIO && !programmed);
+    *con = con0[1];
+
+    /* An ignored disable write stops the restart. */
+    *con = target | BIT(31);
+    program[0] = con;
+    values[0] = target;
+    program[1] = con;
+    values[1] = target | BIT(31);
+    steps = 2;
+    programmed = 0;
+    drop_step = 1;
+    assert(exynos8890_top_resume_start(caches) == -EIO && programmed == 1);
+    assert(*con == (target | BIT(31)));
+
+    /* An ignored enable write leaves the PLL stopped and fails the wait. */
+    drop_step = 2;
+    programmed = 0;
+    assert(exynos8890_top_resume_start(caches) == -EIO && programmed == 2);
+    assert(*con == target);
+    drop_step = 0;
+
+    /* A restart that never locks times out with the PLL enabled. */
+    *con = target | BIT(31);
+    programmed = 0;
+    no_lock = true;
+    assert(exynos8890_top_resume_start(caches) == -ETIMEDOUT && programmed == 2);
+    assert(*con == (target | BIT(31)));
+    no_lock = false;
+    *con = con0[1];
+
+    /* Firmware enabling a stopped PLL is recovered back to stopped. */
+    regs[G3D_PLL_CON0 / 4] = con0[7] & ~(BIT(31) | BIT(29));
+    samsung_clk_save(regs, NULL, snapshot, ARRAY_SIZE(snapshot));
+    regs[G3D_PLL_CON0 / 4] = con0[7];
+    program[0] = &regs[G3D_PLL_CON0 / 4];
+    values[0] = con0[7] & ~BIT(31);
+    program[1] = &regs[G3D_PLL_CON0 / 4];
+    values[1] = con0[7] & ~(BIT(31) | BIT(29));
+    steps = 2;
+    programmed = 0;
+    assert(exynos8890_top_resume_start(caches) > 0 && programmed == 2);
+    assert(regs[G3D_PLL_CON0 / 4] == (con0[7] & ~(BIT(31) | BIT(29))));
+
+    /* Audio restart keeps the fraction; a changed CON2 vetoes everything. */
+    regs[AUD_PLL_CON0 / 4] = con0[6] & ~BIT(29);
+    program[0] = &regs[AUD_PLL_CON0 / 4];
+    values[0] = con0[6] & ~(BIT(31) | BIT(29));
+    program[1] = &regs[AUD_PLL_CON0 / 4];
+    values[1] = (con0[6] & ~(BIT(31) | BIT(29))) | BIT(31);
+    steps = 2;
+    programmed = 0;
+    assert(exynos8890_top_resume_start(caches) > 0 && programmed == 2);
+    assert(regs[AUD_PLL_CON0 / 4] == con0[6]);
+    regs[AUD_PLL_CON0 / 4] = con0[6] & ~BIT(29);
+    regs[AUD_PLL_CON2 / 4] ^= BIT(4);
+    programmed = 0;
+    steps = 0;
+    assert(exynos8890_top_resume_start(caches) == -EIO && !programmed);
+    regs[AUD_PLL_CON2 / 4] ^= BIT(4);
+    regs[AUD_PLL_CON0 / 4] = con0[6];
+    delayed = NULL;
+    puts("PASS: restarts of unlocked and drifted PLLs with isolation, write and lock vetoes");
 }
 
 static void full_recovery(bool disp)
@@ -497,6 +686,175 @@ static void display_tests(void)
     puts("PASS: display power transitions, partial states, PMU errors and DISP PLL recovery");
 }
 
+static void power_tests(void)
+{
+    static struct samsung_clk_reg_dump d0[ARRAY_SIZE(disp0_clk_regs)];
+    static struct samsung_clk_reg_dump d1[ARRAY_SIZE(disp1_clk_regs)];
+    const unsigned pms = (528u << 16) | (13u << 8) | BIT(5);
+    const unsigned ticks = 13 * 150;
+    unsigned *con = &screen[0][DISP_PLL_CON0 / 4];
+    unsigned *stat = &screen[0][CLK_STAT_MUX_DISP_PLL / 4];
+    unsigned *timer = &screen[0][DISP_PLL_LOCK / 4];
+
+    display = board = true;
+    pm_suspend_target_state = PM_SUSPEND_MEM;
+    for (unsigned i = 0; i < ARRAY_SIZE(d0); i++)
+        d0[i].offset = disp0_clk_regs[i];
+    for (unsigned i = 0; i < ARRAY_SIZE(d1); i++)
+        d1[i].offset = disp1_clk_regs[i];
+    caches[0] = (struct samsung_clock_reg_cache){
+        .reg_base = screen[0], .rdump = d0, .rd_num = ARRAY_SIZE(d0),
+        .power_state = exynos8890_disp0_power,
+        .power_on = exynos8890_disp0_power_on,
+        .resume_start = exynos8890_disp0_resume_start,
+    };
+    caches[1] = (struct samsung_clock_reg_cache){
+        .reg_base = screen[1], .rdump = d1, .rd_num = ARRAY_SIZE(d1),
+        .power_state = exynos8890_disp1_power,
+    };
+
+    /* Healthy pipeline before sleep; QCH controls hold the boot QCH_DIS. */
+    memset(screen[0], 0, sizeof(screen[0]));
+    memset(screen[1], 0, sizeof(screen[1]));
+    *timer = ticks;
+    *con = pms | BIT(31) | BIT(29);
+    screen[0][CLK_CON_MUX_DISP_PLL / 4] = BIT(21);
+    *stat = BIT(12);
+    screen[0][QCH_CTRL_DECON0 / 4] = 0x000F1000u;
+    screen[1][0x200 / 4] = 0x41;
+    memset(&pmu, 0, sizeof(pmu));
+    pmu.status[0] = pmu.status[1] = 15;
+    assert(!samsung_clk_suspend(NULL));
+
+    /* Deep sleep: DISP0 loses power and every CMU register. */
+    memset(&pmu, 0, sizeof(pmu));
+    pmu.status[1] = 15;
+    pmu.power_after = 3;
+    memset(screen[0], 0, sizeof(screen[0]));
+    *stat = BIT(12);
+    access_count[0] = access_count[1] = 0;
+    errors = critical = 0;
+    program[0] = timer;
+    values[0] = ticks;
+    program[1] = con;
+    values[1] = pms;
+    program[2] = con;
+    values[2] = pms | BIT(31);
+    steps = 3;
+    programmed = 0;
+    samsung_clk_resume(NULL);
+    assert(pmu.writes == 2 && pmu.seq[0] == 0x4088 && pmu.seq[1] == 0x4080);
+    assert(pmu.option == 2 && pmu.config == 15 && pmu.polls == 3);
+    assert(programmed == 3 && !critical);
+    assert(*con == (pms | BIT(31) | BIT(29)));
+    assert(access_count[0] && access_count[1]);
+    assert(screen[0][QCH_CTRL_DECON0 / 4] == 0x000F1000u);
+    assert(screen[1][0x200 / 4] == 0x41);
+
+    /* A domain that never reports ready keeps its CMU untouched. */
+    steps = programmed = 0;
+    delayed = NULL;
+    memset(&pmu, 0, sizeof(pmu));
+    pmu.status[1] = 15;
+    memset(screen[0], 0, sizeof(screen[0]));
+    access_count[0] = access_count[1] = 0;
+    errors = critical = 0;
+    caches[0].skipped = caches[1].skipped = false;
+    samsung_clk_resume(NULL);
+    assert(pmu.writes == 2 && pmu.polls == 10001);
+    assert(!access_count[0] && access_count[1]);
+    assert(errors && !critical);
+    assert(screen[0][QCH_CTRL_DECON0 / 4] == 0);
+
+    /* A rejected CONFIG write stops the sequence before any poll. */
+    memset(&pmu, 0, sizeof(pmu));
+    pmu.status[1] = 15;
+    pmu.fail_write = 2;
+    access_count[0] = 0;
+    caches[0].skipped = caches[1].skipped = false;
+    samsung_clk_resume(NULL);
+    assert(pmu.writes == 2 && pmu.polls == 1 && !access_count[0]);
+
+    /* A rejected OPTION write stops the sequence before CONFIG. */
+    memset(&pmu, 0, sizeof(pmu));
+    pmu.status[1] = 15;
+    pmu.fail_write = 1;
+    access_count[0] = 0;
+    caches[0].skipped = caches[1].skipped = false;
+    samsung_clk_resume(NULL);
+    assert(pmu.writes == 1 && pmu.seq_len == 1 && !pmu.config && !access_count[0]);
+
+    /* Status read errors and partial states never reach the power write. */
+    memset(&pmu, 0, sizeof(pmu));
+    pmu.status[0] = -EIO;
+    pmu.status[1] = 15;
+    access_count[0] = 0;
+    caches[0].skipped = caches[1].skipped = false;
+    samsung_clk_resume(NULL);
+    assert(!pmu.writes && !access_count[0]);
+    memset(&pmu, 0, sizeof(pmu));
+    pmu.status[0] = 7;
+    pmu.status[1] = 15;
+    access_count[0] = 0;
+    caches[0].skipped = caches[1].skipped = false;
+    samsung_clk_resume(NULL);
+    assert(!pmu.writes && !access_count[0]);
+
+    /* Board and regmap guards. */
+    board = false;
+    memset(&pmu, 0, sizeof(pmu));
+    assert(exynos8890_disp0_power_on() == 0 && !pmu.writes);
+    board = true;
+    exynos8890_display_pmu = NULL;
+    assert(exynos8890_disp0_power_on() == -ENODEV);
+    exynos8890_display_pmu = &pmu;
+
+    /* Power can come back while the PLL itself is not recoverable. */
+    memset(&pmu, 0, sizeof(pmu));
+    pmu.status[1] = 15;
+    pmu.power_after = 2;
+    memset(screen[0], 0, sizeof(screen[0]));
+    *stat = BIT(13);
+    access_count[0] = 0;
+    critical = errors = programmed = 0;
+    program[0] = timer;
+    values[0] = ticks;
+    steps = 1;
+    caches[0].skipped = caches[1].skipped = false;
+    samsung_clk_resume(NULL);
+    assert(pmu.writes == 2 && critical == 1 && !programmed);
+    steps = 0;
+
+    /* Losing the lock while the domain stays up restarts the DISP PLL. */
+    memset(&pmu, 0, sizeof(pmu));
+    pmu.status[0] = pmu.status[1] = 15;
+    memset(screen[0], 0, sizeof(screen[0]));
+    memset(screen[1], 0, sizeof(screen[1]));
+    *timer = ticks;
+    *con = pms | BIT(31) | BIT(29);
+    screen[0][CLK_CON_MUX_DISP_PLL / 4] = BIT(21);
+    *stat = BIT(12);
+    screen[0][QCH_CTRL_DECON0 / 4] = 0x000F1000u;
+    screen[1][0x200 / 4] = 0x41;
+    assert(!samsung_clk_suspend(NULL));
+    *con &= ~BIT(29);
+    access_count[0] = 0;
+    critical = errors = 0;
+    program[0] = con;
+    values[0] = pms;
+    program[1] = con;
+    values[1] = pms | BIT(31);
+    steps = 2;
+    programmed = 0;
+    samsung_clk_resume(NULL);
+    assert(!pmu.writes && !critical && programmed == 2);
+    assert(*con == (pms | BIT(31) | BIT(29)));
+    assert(screen[0][QCH_CTRL_DECON0 / 4] == 0x000F1000u);
+    steps = programmed = 0;
+    delayed = NULL;
+    puts("PASS: DISP0 power-up ordering, vetoes, timeouts and unlocked-PLL restart");
+}
+
 int main(void)
 {
     for (int state = 0; state <= PM_SUSPEND_MEM; state++) {
@@ -521,8 +879,10 @@ int main(void)
     entry(3, true, -1, -1, false, false);
     guard_tests();
     recovery_tests();
+    restart_tests();
     full_recovery(false);
     display_tests();
+    power_tests();
     recover = delayed = NULL;
     full_recovery(true);
     puts("PASS: nine frequency restores and all 28 dropped programming writes");
