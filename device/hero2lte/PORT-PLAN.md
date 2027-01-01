@@ -1,5 +1,7 @@
 # hero2lte port plan (Samsung Galaxy S7 edge, SM-G935F)
 
+For current work see [TODO.md](TODO.md) and [test results](NOTES.md#build-and-test-results). The first-light description below is historical. The write policy still applies.
+
 Single-slot Exynos 8890 phone with Samsung S-Boot. This port uses a
 header-v0 `BOOT` image produced by uniLoader (`herolte_defconfig`), mainline
 linux-omamobile kernel with simple-framebuffer display, USB device mode,
@@ -68,7 +70,7 @@ manual Download Mode Heimdall runbook above and a verified off-repo backup as
 the way back. No A/B slots, no fastboot, no generic `flash`/`push`/installer
 path until maintainers agree the entry.
 
-## Known limitations of this milestone
+## Historical limitations at first light
 
 No DECON/DSIM panel driver or brightness control (simple-framebuffer only);
 GPU uses llvmpipe (no Panfrost userspace); no Wi-Fi/BT, modem, audio,

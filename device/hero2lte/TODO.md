@@ -1,0 +1,58 @@
+# Galaxy S7 edge (hero2lte) TODO
+
+Updated 2027-01-01. Use the WSL development checkout as the working copy.
+See [test evidence](NOTES.md#build-and-test-results) and the [port and recovery plan](PORT-PLAN.md).
+Keep this fork's coordination notes out of upstream PRs.
+
+## Current hardware tests
+
+- [ ] **Running** — 60-minute s2idle on USB, development kernel `134ab6009`.
+  RTC alarm set for 12:49:18 UTC. Check actual entry and exit, same boot,
+  suspend counters (started at 5 successes, 0 failures), USB, Wi-Fi, service
+  health and RCU stall detection after 30 seconds. Record any transient errors.
+- [ ] **Next** — battery drain with USB unplugged. Plan the wake and reconnection
+  first. Prompt the operator by voice and beeps when needed. Record elapsed time,
+  charge counter if available, capacity, temperature and wake reason. Compare
+  screen-off idle and s2idle under the same radio and display conditions.
+- [ ] Repeat sleep cycles and verify Wi-Fi and USB recovery. Check service
+  watchdog policy and RCU workaround before proposing general use.
+- [ ] Verify desktop brightness on the native panel, power-key wake and GPU
+  stability over repeated blank/unblank cycles.
+- [ ] Check charging limits and thermal protections using safe operating conditions.
+
+## Official kernel contribution
+
+- [x] Prepare `omamobile-hero2lte-initial` at `b3e7dd889` on
+  [#493](https://github.com/omamobile/linux-omamobile/pull/493) at `e2816cad4`.
+  Three local commits cover the binding, shared layout and Edge board.
+- [x] Verify 22 Exynos DT builds and binding checks. S7 DTB unchanged.
+- [ ] **Blocked on test method** — validate the minimal series alone. No UFS
+  or USB in that tree. Resolve the touchscreen IRQ and watchdog handoff first.
+  Generic kexec refuses samsung-v0. No automatic flash or reboot.
+- [ ] After #493 lands, rebase onto the official branch, check credits and
+  public attribution, obtain human sign-offs, rerun kernel-pr-check with
+  --merge and review the PR text with the owner before publishing.
+- [ ] Separately discuss single-slot support with the Omamobile maintainers
+  before proposing the device package and installer policy.
+
+## Coordination with H0R1Z0N
+
+- [ ] [#3](https://github.com/H0R1Z0N/linux-omamobile/issues/3) — Edge test
+  requested. Watchdog patch `6e09b69c9` and pinctrl patch `25d346fe8` apply
+  to the respective source trees. Ask how the standalone S7 test handled
+  watchdog and touch. Local draft only.
+- [ ] Share S2MPS16 RTC wake results after testing. Keep system sleep separate
+  from [#9 CPU idle](https://github.com/H0R1Z0N/linux-omamobile/issues/9).
+  Local draft only. Credit Ivaylo Ivanov for the RTC driver.
+- [x] USB tuning and touchscreen retry integrated in herolte-shared.
+  [#1](https://github.com/H0R1Z0N/linux-omamobile/issues/1) still awaits S7 results.
+- [x] Shared charging, SPI audio, keys and display findings on the
+  [issue board](https://github.com/H0R1Z0N/linux-omamobile/issues).
+  Recheck replies before posting more.
+
+## Verified milestones
+
+- [x] Development kernel on hardware, native display and GPU, USB, Wi-Fi and touch.
+- [x] Four short sleeps and one 29 min 54 s sleep with RTC wake on USB.
+- [x] Incremental build skill tested. All 7,504 objects reused on an unchanged
+  integrated build. Image, DTB, config and Module.symvers hashes unchanged.

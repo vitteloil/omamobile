@@ -41,6 +41,8 @@ Omamobile runs native Omarchy (Arch Linux ARM, Hyprland, Omarchy's packages) on 
 
 ## 2. Workflow
 
+- **S7 edge task tracking (this fork):** read [device/hero2lte/TODO.md](device/hero2lte/TODO.md) at the start of every hero2lte session. Update it when work starts, after each test, relevant issue or PR exchange, decision or blocker, and before handing back. Keep the next action, owner or dependency and date current. Mark done only with evidence. Put measured results and the kernel revision in [NOTES.md](device/hero2lte/NOTES.md), and procedures in [PORT-PLAN.md](device/hero2lte/PORT-PLAN.md). Keep the Windows and WSL tracking changes in sync when both checkouts are in use, preserving unrelated differences. Never include private device identifiers.
+
 - **Kernel builds (this fork):** use [.agents/skills/omamobile-kernel-build/SKILL.md](.agents/skills/omamobile-kernel-build/SKILL.md) for incremental builds, object reuse and cache checks. Keep PR and release outputs separate.
 
 - **Read before you touch anything:**

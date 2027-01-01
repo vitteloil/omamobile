@@ -61,5 +61,19 @@ excluded and will be overwritten when the Arch root is installed.
 
 ## Build and test results
 
-(Filled in after the last build and on-device verification; no identifiers or
-private data.)
+See [TODO.md](TODO.md) for active tests and outstanding work.
+
+### 2027-01-01 — Development kernel 7.3.0-rc6-omamobile-push1-g134ab6009e2a
+
+USB connected. The S2MPS16 RTC woke the phone from s2idle after 29 min 54 s
+(11:16:12 to 11:46:06 UTC, IRQ 49). Same boot, successes 4 to 5, failures 0.
+USB networking, SSH and Wi-Fi returned. RCU stall detection resumed after
+30 seconds. Two frozen root user units reported stop errors during resume
+but were running and thawed on inspection. Wi-Fi Direct logged an unsupported
+registration. No failed units. This does not measure battery drain.
+
+### 2027-01-01 — Minimal Edge branch b3e7dd889
+
+Built 22 Exynos DTs with W=1 and dtbs_check without new warnings. Samsung
+dt_binding_check passed. S7 DTB identical to e2816cad4. The only remaining
+kernel-pr-check failure was missing human sign-offs. No hardware run on this branch.
