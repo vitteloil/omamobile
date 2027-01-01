@@ -193,6 +193,18 @@ cases and two SICD controls passed. Negative controls caught the wrong gate
 bit, missing late pass and a spurious write to channel 2. No hardware run.
 See [RAM prerequisites](PORT-PLAN.md#top-replay-and-the-ram-resume-boundary).
 
+### 2027-01-01 — TOP entry and firmware interface, host only
+
+Kernel a320e8604 passed strict checkpatch and W=1 clock object builds.
+The harness passed 113 simulated entry cases, including all 98 possible
+single rejected enables, all seven blocked prerequisites, mixed initial
+states and a stuck rollback bit. The latter was detected, not repaired.
+Eight replay cases, 16 CAL sleep cases and two SICD controls still pass.
+Five stub PSCI replies checked Samsung argument packing and error mapping.
+Faults in the rollback write, cache unwind and firmware affinity were
+detected. No phone run, firmware call or proof of physical RAM retention.
+See [handoff evidence](PORT-PLAN.md#top-preparation-and-samsung-firmware-handoff).
+
 ### 2027-01-01 — Minimal Edge branch b3e7dd889
 
 Built 22 Exynos DTs with W=1 and dtbs_check without new warnings. Samsung

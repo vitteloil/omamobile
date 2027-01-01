@@ -25,9 +25,12 @@ Keep this fork's coordination notes out of upstream PRs.
   the host. See [retention limits](PORT-PLAN.md#clock-replay-and-memory-retention-offline-only).
 - [x] Stage TOP gate restore after the main CMU pass (e4beeab12). Host tests
   cover CAL order and distinguish SICD PHY clock control from SYS_SLEEP.
-- [ ] **Next** — establish [firmware RAM handoff](PORT-PLAN.md#top-replay-and-the-ram-resume-boundary)
-  and DREX self-refresh acknowledgement. Check TOP gates at entry, PLL lock,
-  DISP0 power and internal wake routing. Keep deep disabled until
+- [x] Prepare and verify 98 TOP gates on the development branch (a320e8604).
+  Test aborts and [Samsung firmware handoff](PORT-PLAN.md#top-preparation-and-samsung-firmware-handoff)
+  on the host. Seven additional gates must already be open.
+- [ ] **Next** — trace ownership of those seven gates and PLL readiness.
+  Find PMU or firmware evidence for DREX self-refresh acknowledgement and
+  recovery. Check DISP0 power and internal wake routing. Keep deep disabled until
   [the retention and recovery gates](PORT-PLAN.md#before-attempting-deep-sleep) pass.
 - [ ] Prototype PCIe suspend/resume with error recovery on a separate development
   branch. Test link training, Wi-Fi reconnect and energy including transitions.

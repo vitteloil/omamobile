@@ -218,6 +218,53 @@ locking, not the Linux register address. It confers no access permission.
   power loss, and restoration of all channels before the resume vector.
   The host model cannot observe these transitions. No DREX writes added.
 
+### TOP preparation and Samsung firmware handoff
+
+Development commit a320e8604 prepares TOP after all Samsung syscore
+clock snapshots for hero2lte PM_SUSPEND_MEM only. The first 98 writes in
+CAL topmux_enable() follow address order, unlike the late gate restore.
+The helper skips gates already open, verifies newly set bits and rechecks
+the complete group. If a check fails it clears attempted enables in
+reverse order using fresh reads. A stuck gate is logged and suspend fails.
+Syscore skips a failing callback during unwind, so the clock callback
+also replays any earlier changes before returning an error.
+
+The entry helper only reads the four ISP sensor, two PROMISE and one
+CP2AP_MIF gates. It returns -EBUSY if any is closed, unlike Samsung CAL
+which sets all seven. This can prevent entry on a real board. The prior
+full-register restore of these seven remains a separate ownership concern.
+A set bit does not prove a running clock or stable PLL.
+
+**What crosses the firmware boundary**
+
+In the [8890dev Samsung tree](https://github.com/8890dev/android_kernel_samsung_universal8890/tree/cm-14.1_old_201707/arch/arm64/kernel),
+suspend.c flushes the CPU context and the pointer to DRAM. sleep.S reads
+sleep_save_sp, the physical context, saved stack pointer and identity map
+before enabling the MMU. The Samsung kernel expects readable memory at
+the resume vector. Its source cannot show whether the PMU or secure
+firmware enters self-refresh, how it checks all channels, or how it
+recovers after a partial transition.
+
+- The Samsung system sleep index 132 selects the custom PSCI finisher.
+  Both device trees specify SMC function 0xc4000001. The host test checks
+  packed state 0x03000000, a physical resume token and zero context ID.
+- A direct return of zero from the finisher becomes -EOPNOTSUPP in Samsung
+  sleep.S and our arm64 suspend.c. A successful resume returns zero through
+  the separate resume path. Samsung passes early_wakeup to
+  exynos_wakeup_sys_powerdown() to choose CAL abort or normal exit.
+- Reproduce with trusted local trees. The optional vendor argument adds
+  PSCI C excerpts with a stub conduit and static checks of both ARM64
+  suspend implementations. No assembly, firmware or SMC is executed.
+
+```sh
+python3 device/hero2lte/retention/audit.py \
+  "$VENDOR/drivers/soc/samsung/pwrcal/S5E8890" "$KERNEL_DIR" --vendor "$VENDOR"
+```
+
+Keep platform entry disabled pending positive evidence of the PMU/firmware
+memory contract. Do not infer it from a zero SMC return, a gate readback,
+or a successful s2idle wake.
+
 ### Before attempting deep sleep
 
 1. Trace the computed mask and verify the PMU mapping without writing it.

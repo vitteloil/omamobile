@@ -48,15 +48,29 @@ def clocks(source, header, driver):
         print(domain, "mux status offsets excluded:", count, flush=True)
     check(re.search(r"\.late_mask\s*=\s*exynos8890_top_late_mask,", driver),
           "TOP restore mask missing")
+    entry = extract(source, "static void topmux_enable(", "\n}")
+    enabled = re.findall(r"pwrcal_setbit\((\w+),\s*21,\s*1\)", entry)
+    check(len(enabled) == len(set(enabled)) == 105 and set(enabled[:98]) == set(names),
+          "unexpected CAL entry sequence")
+    for name in enabled:
+        check(int(offsets[name], 16) == int(vendor[name], 16), f"entry offset drift {name}")
+        check(re.search(rf"^\s*{name},", top, re.M), f"missing {name}")
+    check(re.search(r"\.prepare_sleep\s*=\s*exynos8890_top_prepare,", driver),
+          "TOP preparation missing")
     defs = "\n".join(f"#define {key} {value}" for key, value in offsets.items())
     return "\n".join([defs, top, "static const u32 expected[] = {" + ",".join(names) + "};",
-                      extract(driver, "static u32 exynos8890_top_late_mask(", "\n}")])
+                      "static const u32 enable[] = {" + ",".join(enabled) + "};",
+                      extract(driver, "static u32 exynos8890_top_late_mask(", "\n}"),
+                      extract(driver, "static bool exynos8890_top_ready(", "\n}"),
+                      extract(driver, "static int exynos8890_top_prepare(", "\n}")])
 
 
 def restore_test(common, top):
+    check("cache->prepare_sleep = cmu->prepare_sleep;" in common, "preparation not registered")
     check("cache->late_mask = cmu->late_mask;" in common, "mask not registered")
     return top + "\n" + "\n".join(extract(common, start, "\n}") for start in (
-        "void samsung_clk_restore(", "static void samsung_clk_restore_phase(",
+        "void samsung_clk_save(", "void samsung_clk_restore(", "static void samsung_clk_restore_phase(",
+        "static void samsung_clk_replay(bool unwind)\n{", "static int samsung_clk_suspend(",
         "static void samsung_clk_resume("))
 
 
@@ -108,11 +122,54 @@ def build(source, pmu):
             "\nstatic void check_memory(void)\n{\n" + checks + "}\n")
 
 
+def handoff(vendor, kernel):
+    """Check trusted source excerpts. The firmware itself is never executed."""
+    arch = vendor / "arch/arm64"
+    psci = (arch / "kernel/psci.c").read_text()
+    sleep = (arch / "kernel/sleep.S").read_text()
+    pm = (vendor / "drivers/soc/samsung/exynos-pm.c").read_text()
+    check("psci_index = PSCI_SYSTEM_SLEEP;" in pm and
+          "early_wakeup = cpu_suspend(psci_index);" in pm, "sleep dispatch changed")
+    for tree in (vendor, kernel):
+        dt = tree / "arch/arm64/boot/dts"
+        if tree == kernel:
+            dt /= "exynos"
+        node = extract((dt / "exynos8890.dtsi").read_text(), "psci {", "};")
+        check('method = "smc"' in node and "cpu_suspend = <0xc4000001>" in node.lower(),
+              "PSCI transport changed")
+    context = extract((arch / "kernel/suspend.c").read_text(),
+                      "void notrace __cpu_suspend_save(", "\n}")
+    for obj in ("ptr", "save_ptr"):
+        check(f"__flush_dcache_area({obj}, sizeof(*{obj}))" in context, "context flush changed")
+    resume = extract(sleep, "ENTRY(cpu_resume)", "ENDPROC(cpu_resume)")
+    pos = 0
+    for step in ("sleep_save_sp", "SLEEP_SAVE_SP_PHYS", "CPU_CTX_SP", "sleep_idmap_phys",
+                 "bl cpu_do_resume", "b cpu_resume_mmu"):
+        pos = " ".join(resume.split()).index(step, pos) + len(step)
+    normal = " ".join(extract(sleep, "cpu_resume_after_mmu:", "ENDPROC(cpu_resume_after_mmu)").split())
+    check("mov x0, #0" in normal, "resume return changed")
+    abort = " ".join(sleep.split())
+    check("cmp x0, #0 mov x3, #-EOPNOTSUPP csel x0, x3, x0, eq" in abort,
+          "direct finisher return changed")
+    current = (kernel / "arch/arm64/kernel/suspend.c").read_text()
+    check("if (!ret) ret = -EOPNOTSUPP;" in " ".join(current.split()),
+          "kernel finisher semantics changed")
+    return "\n".join([(vendor / "include/uapi/linux/psci.h").read_text(),
+                      (arch / "include/asm/psci.h").read_text(),
+                      extract(psci, "struct psci_power_state {", "\n};"),
+                      extract(psci, "struct psci_operations {", "static struct psci_operations psci_ops;"),
+                      extract(psci, "static int psci_to_linux_errno(", "\n}"),
+                      extract(psci, "static u32 psci_power_state_pack(", "\n}"),
+                      extract(psci, "static int psci_cpu_suspend(", "\n}"),
+                      extract(psci, "static int psci_suspend_customized_finisher(", "\n}")])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cal", type=Path, help="trusted Samsung pwrcal/S5E8890 directory")
     parser.add_argument("kernel", type=Path, help="trusted development kernel checkout")
     parser.add_argument("--cmu-header", type=Path)
+    parser.add_argument("--vendor", type=Path, help="trusted Samsung tree for PSCI handoff checks")
     args = parser.parse_args()
     source = (args.cal / "S5E8890-syspwr.c").read_text()
     header = args.cmu_header or args.cal / "S5E8890-cmusfr.h"
@@ -124,7 +181,11 @@ def main():
         (path / "cal.h").write_text(generated)
         common = driver.with_name("clk.c").read_text()
         (path / "restore.h").write_text(restore_test(common, top))
-        for test in ("simulate.c", "restore.c"):
+        tests = ["simulate.c", "restore.c"]
+        if args.vendor:
+            (path / "handoff.h").write_text(handoff(args.vendor, args.kernel))
+            tests.append("handoff.c")
+        for test in tests:
             subprocess.run(["cc", "-std=c11", "-Wall", "-Werror", "-I", tmp,
                             str(Path(__file__).with_name(test)), "-o", str(path / "test")],
                            check=True)
