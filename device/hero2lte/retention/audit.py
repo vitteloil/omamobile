@@ -19,6 +19,35 @@ def check(condition, message):
         raise ValueError(message)
 
 
+def clock_sources(cal, driver):
+    cmu = (cal / "S5E8890-cmu.c").read_text()
+    pll = (cal / "S5E8890-pll.c").read_text()
+    dfs = (cal / "S5E8890-dfs.c").read_text()
+    for family in ("141XX", "1431X"):
+        for field, bit in (("ENABLE", 31), ("LOCKED", 29)):
+            check(re.search(rf"#define\s+PLL{family}_{field}\s+{bit}\b", pll),
+                  "PLL fields changed")
+    parents = {name.upper(): re.findall(r"CLK\((\w+)\)", body)
+               for name, body in re.findall(r"\*top_mux_(\w+)_p\[\]\s*=\s*\{([^}]+)", cmu)}
+    routes = {name: src.index("TOP_MUX_CP2AP_MIF_CLK_USER") for name, src in parents.items()
+              if "TOP_MUX_CP2AP_MIF_CLK_USER" in src}
+    guarded = {name: int(index) for name, index in re.findall(
+        r"\{ CLK_CON_MUX_(\w+), [37], (\d+) \}", driver)}
+    check(len(routes) == 8 and routes == guarded, "CP route guards differ from CAL")
+    for i in range(4):
+        check(parents[f"SCLK_ISP_SENSOR{i}"] == ["OSCCLK"], "sensor parent changed")
+    for name in ("SCLK_PROMISE_INT", "SCLK_PROMISE_DISP"):
+        check(parents[name] == [f"TOP_MUX_SCLK_BUS{i}_PLL" for i in range(3)],
+              "PROMISE parent changed")
+    check(parents["CP2AP_MIF_CLK_USER"] == ["OSCCLK", "I_CP2AP_MIF_CLK"],
+          "modem source changed")
+    sharing = extract(dfs, "void enable_cppll_sharing_bus012_disable(", "\n}")
+    check("pwrcal_mux_set_src(CLK(TOP_MUX_CP2AP_MIF_CLK_USER), 1)" in sharing and
+          all(f"pwrcal_pll_disable(CLK(BUS{i}_PLL))" in sharing for i in range(3)),
+          "modem sharing sequence changed")
+    print("PASS: Samsung parent tables, modem sharing and PLL bit definitions", flush=True)
+
+
 def clocks(source, header, driver):
     gates = extract(source, "static struct cmu_backup cmu_backup_topmux_list", "\n};")
     names = re.findall(r"\{\s*(\w+),\s*0x00200000,\s*NULL,", gates)
@@ -57,19 +86,27 @@ def clocks(source, header, driver):
         check(re.search(rf"^\s*{name},", top, re.M), f"missing {name}")
     check(re.search(r"\.prepare_sleep\s*=\s*exynos8890_top_prepare,", driver),
           "TOP preparation missing")
+    check(re.search(r"\.resume_start\s*=\s*exynos8890_top_resume_start,", driver),
+          "TOP resume check missing")
     defs = "\n".join(f"#define {key} {value}" for key, value in offsets.items())
+    defs += "\n" + "\n".join(re.findall(r"^#define TOP_PLL_.*$", driver, re.M))
     return "\n".join([defs, top, "static const u32 expected[] = {" + ",".join(names) + "};",
                       "static const u32 enable[] = {" + ",".join(enabled) + "};",
                       extract(driver, "static u32 exynos8890_top_late_mask(", "\n}"),
-                      extract(driver, "static bool exynos8890_top_ready(", "\n}"),
+                      extract(driver, "static bool exynos8890_top_ap_only(", "\n}"),
+                      extract(driver, "static int exynos8890_top_plls(", "\n}"),
+                      extract(driver, "static int exynos8890_top_resume_start(", "\n}"),
+                      extract(driver, "static bool exynos8890_top_camera_ready(", "\n}"),
+                      extract(driver, "static u32 exynos8890_next_gate(", "\n}"),
                       extract(driver, "static int exynos8890_top_prepare(", "\n}")])
 
 
 def restore_test(common, top):
+    check("cache->resume_start = cmu->resume_start;" in common, "resume check not registered")
     check("cache->prepare_sleep = cmu->prepare_sleep;" in common, "preparation not registered")
     check("cache->late_mask = cmu->late_mask;" in common, "mask not registered")
     return top + "\n" + "\n".join(extract(common, start, "\n}") for start in (
-        "void samsung_clk_save(", "void samsung_clk_restore(", "static void samsung_clk_restore_phase(",
+        "void samsung_clk_save(", "void samsung_clk_restore(", "static int samsung_clk_restore_phase(",
         "static void samsung_clk_replay(bool unwind)\n{", "static int samsung_clk_suspend(",
         "static void samsung_clk_resume("))
 
@@ -183,6 +220,7 @@ def main():
         (path / "restore.h").write_text(restore_test(common, top))
         tests = ["simulate.c", "restore.c"]
         if args.vendor:
+            clock_sources(args.cal, driver.read_text())
             (path / "handoff.h").write_text(handoff(args.vendor, args.kernel))
             tests.append("handoff.c")
         for test in tests:

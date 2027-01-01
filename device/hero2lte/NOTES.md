@@ -205,6 +205,17 @@ Faults in the rollback write, cache unwind and firmware affinity were
 detected. No phone run, firmware call or proof of physical RAM retention.
 See [handoff evidence](PORT-PLAN.md#top-preparation-and-samsung-firmware-handoff).
 
+### 2027-01-01 — Camera gates, CP2AP and PLL checks, host only
+
+480fa6307 passed strict checkpatch and W=1 builds of the common, Exynos
+ARM64 and Exynos8890 clock objects. Host tests exercised all 104 rejected
+enables, six invalid camera selectors, CP2AP and its eight consumer routes,
+delayed or missing lock on eight TOP PLLs, a lock loss during preparation,
+and changed control words on resume. Negative controls caught the wrong
+lock bit, omitted control comparison and ignored CP selection. The CAL
+and PSCI stub checks also passed. No phone run or stability measurement.
+See [remaining risks](PORT-PLAN.md#camera-gates-modem-sharing-and-top-plls).
+
 ### 2027-01-01 — Minimal Edge branch b3e7dd889
 
 Built 22 Exynos DTs with W=1 and dtbs_check without new warnings. Samsung

@@ -229,7 +229,7 @@ reverse order using fresh reads. A stuck gate is logged and suspend fails.
 Syscore skips a failing callback during unwind, so the clock callback
 also replays any earlier changes before returning an error.
 
-The entry helper only reads the four ISP sensor, two PROMISE and one
+At a320e8604 the entry helper only reads the four ISP sensor, two PROMISE and one
 CP2AP_MIF gates. It returns -EBUSY if any is closed, unlike Samsung CAL
 which sets all seven. This can prevent entry on a real board. The prior
 full-register restore of these seven remains a separate ownership concern.
@@ -264,6 +264,42 @@ python3 device/hero2lte/retention/audit.py \
 Keep platform entry disabled pending positive evidence of the PMU/firmware
 memory contract. Do not infer it from a zero SMC return, a gate readback,
 or a successful s2idle wake.
+
+### Camera gates, modem sharing and TOP PLLs
+
+Development kernel 480fa6307 supersedes the seven-gate prerequisite of
+a320e8604 for hero2lte suspend to RAM. No platform suspend backend is enabled.
+Use the host command above with the matching Samsung S5E8890-cmu.c,
+S5E8890-dfs.c and S5E8890-pll.c in the CAL directory. The optional vendor
+check compares the parent tables and PLL fields against those sources.
+
+- Samsung CAL and Ivaylo Ivanov's clock driver expose four ISP sensor muxes
+  with oscclk as their only documented parent and two PROMISE muxes with
+  BUS0..2 as parents. Reject unknown selections. Prepare their bit 21 gates
+  after the first 98, verify all 104 and unwind in reverse on failure. The
+  six camera words still restore in the main pass, as in the CAL table.
+- CP2AP_MIF_CLK_USER can source the modem. CAL's
+  enable_cppll_sharing_bus012_disable() uses AP/CP arbitration, switches
+  PSCDC and MIF, and disables BUS0..2. Linux lacks this handshake. Require
+  the CP2AP gate open on oscclk, reject CP or reserved selections at the
+  six CCORE consumers, PSCDC and MIF, and skip CP2AP writes on resume.
+  These sampled conditions do not prevent concurrent modem activity.
+- In the TOP block, BUS0..3 must be enabled. An inactive MFC, ISP, AUD or
+  G3D PLL is accepted only when its direct mux does not select it. For each
+  enabled PLL require two equal CON0 reads with bits 31 and 29 set before
+  and after preparation and on resume. The 20,000-iteration cap bounds
+  polling on the host and in syscore. It is not a calibrated time interval.
+  Status reads do not measure frequency or jitter. The separate MIF,
+  CPU, display and PCIe PLLs are outside this check.
+- On hero2lte mem resume the TOP dump prefix contains the PLL registers
+  and CP2AP. Skip writes to this prefix. Compare PLL control words to the
+  snapshot while checking the live lock bit separately. This assumes
+  firmware retained or restored the controls. A mismatch or timeout stops
+  the remaining Samsung clock replay and emits a critical diagnostic.
+  Syscore resume returns void, so other callbacks may still run. This is
+  not a working recovery procedure. Prove the handoff and a recovery
+  strategy before any deep test. The CP2AP dump entry moved earlier for all
+  Exynos8890 users, including the ordinary full replay outside this guard.
 
 ### Before attempting deep sleep
 

@@ -27,8 +27,10 @@ Keep this fork's coordination notes out of upstream PRs.
   cover CAL order and distinguish SICD PHY clock control from SYS_SLEEP.
 - [x] Prepare and verify 98 TOP gates on the development branch (a320e8604).
   Test aborts and [Samsung firmware handoff](PORT-PLAN.md#top-preparation-and-samsung-firmware-handoff)
-  on the host. Seven additional gates must already be open.
-- [ ] **Next** — trace ownership of those seven gates and PLL readiness.
+  on the host. Superseded for the seven remaining gates by the next change.
+- [x] Handle six camera gates, guard modem sharing and check eight TOP PLLs
+  in 480fa6307. See [host-only limits](PORT-PLAN.md#camera-gates-modem-sharing-and-top-plls).
+- [ ] **Next** — establish firmware PLL retention and recovery on lock failure.
   Find PMU or firmware evidence for DREX self-refresh acknowledgement and
   recovery. Check DISP0 power and internal wake routing. Keep deep disabled until
   [the retention and recovery gates](PORT-PLAN.md#before-attempting-deep-sleep) pass.
