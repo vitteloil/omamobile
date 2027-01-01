@@ -8,24 +8,30 @@
 #define ARRAY_SIZE(a) ((int)(sizeof(a) / sizeof((a)[0])))
 #define pr_info(...) ((void)0)
 #define pwrcal_readl(p) (*(unsigned *)(p))
-#define pwrcal_writel(p, v) (pwrcal_readl(p) = (v))
 #define pwrcal_getf(p, s, m) ((pwrcal_readl(p) >> (s)) & (m))
 #define pwrcal_getbit(p, s) pwrcal_getf(p, s, 1)
 #define pwrcal_setbit(p, s, v) pwrcal_setf(p, s, 1u, v)
 
-static unsigned mif_writes, pad_releases;
+static unsigned mif_writes, pad_releases, phy_writes;
+static unsigned *channels[4];
 static void *mif_mux;
 static unsigned history[3];
 
-static void pwrcal_setf(void *p, unsigned shift, unsigned mask, unsigned value)
+static void pwrcal_writel(void *p, unsigned next)
 {
-    unsigned next = (pwrcal_readl(p) & ~(mask << shift)) | ((value & mask) << shift);
-
+    for (int i = 0; i < 4; i++)
+        if (p == channels[i])
+            phy_writes++;
     if (p == mif_mux) {
         assert(mif_writes < 3);
         history[mif_writes++] = next;
     }
-    pwrcal_writel(p, next);
+    pwrcal_readl(p) = next;
+}
+
+static void pwrcal_setf(void *p, unsigned shift, unsigned mask, unsigned value)
+{
+    pwrcal_writel(p, (pwrcal_readl(p) & ~(mask << shift)) | ((value & mask) << shift));
 }
 
 /* No modem audio. Stub out hardware actions beyond the tested sequence. */
@@ -34,11 +40,8 @@ struct exynos_pmu_conf { void *reg; unsigned val[9]; };
 #define is_cp_aud_enabled() 0
 #define enable_cppll_sharing_bus012_disable() assert(0)
 #define disable_cppll_sharing_bus012_enable() assert(0)
-#define smc_set_phycgen(x) assert(0)
 #define disable_armidleclockdown() ((void)0)
 #define enable_armidleclockdown() ((void)0)
-#define syspwr_hwacg_control(x) ((void)0)
-#define syspwr_hwacg_control_post(x) ((void)0)
 #define set_pmu_lpi_mask() ((void)0)
 #define set_pmu_pad_retention_release() (++pad_releases)
 
@@ -51,13 +54,14 @@ static void cycle(bool early, bool before, bool after, unsigned orig)
 
     memset(regs, 0xa5, sizeof(regs));
     mif_mux = CLK_CON_MUX_SCLK_BUS_PLL_MIF;
-    mif_writes = pad_releases = 0;
+    mif_writes = pad_releases = phy_writes = 0;
+    smc_get_init_phycgen();
     *DISP0_STATUS = before ? 15 : 0;
     *disp = orig;
     *CENTRAL_SEQ_MIF_CONFIGURATION = 0x10007;
     *MEMORY_TOP_OPTION = 0x15;
     for (int i = 0; i < ARRAY_SIZE(cmu_backup_topmux_list); i++)
-        pwrcal_writel(cmu_backup_topmux_list[i].sfr, orig);
+        pwrcal_readl(cmu_backup_topmux_list[i].sfr) = orig;
 
     pwrcal_syspwr_prepare(syspwr_sleep);
     check_memory();
@@ -71,11 +75,11 @@ static void cycle(bool early, bool before, bool after, unsigned orig)
     } else {
         /* Simulate lost mux configuration with gates still enabled. */
         for (int i = 0; i < ARRAY_SIZE(cmu_backup_topmux_list); i++)
-            pwrcal_writel(cmu_backup_topmux_list[i].sfr, gate);
+            pwrcal_readl(cmu_backup_topmux_list[i].sfr) = gate;
         *CENTRAL_SEQ_CONFIGURATION |= 1u << 16;
         pwrcal_syspwr_post(syspwr_sleep);
     }
-    assert(pad_releases == !early);
+    assert(!phy_writes && pad_releases == !early);
     assert(*CENTRAL_SEQ_MIF_CONFIGURATION == 0x10007 && *MEMORY_TOP_OPTION == 0x15);
     assert(*disp == (before && after ? orig : 0));
     assert(mif_writes == 3 && history[1] == (orig | gate) && history[2] == orig);
@@ -83,10 +87,37 @@ static void cycle(bool early, bool before, bool after, unsigned orig)
         assert(pwrcal_readl(cmu_backup_topmux_list[i].sfr) == orig);
 }
 
+/* Positive control for the four PHY clock bits, distinct from SYS_SLEEP. */
+static void idle_control(bool early)
+{
+    mif_writes = phy_writes = 0;
+    for (int i = 0; i < 4; i++)
+        *channels[i] = 0x1234 | ((i & 1) << 6);
+    smc_get_init_phycgen();
+    pwrcal_syspwr_prepare(syspwr_sicd);
+    assert(phy_writes == 4);
+    for (int i = 0; i < 4; i++)
+        assert(*channels[i] == 0x1274);
+    if (early)
+        pwrcal_syspwr_earlywakeup(syspwr_sicd);
+    else
+        pwrcal_syspwr_post(syspwr_sicd);
+    assert(phy_writes == 8);
+    for (unsigned i = 0; i < 4; i++)
+        assert(*channels[i] == (0x1234 | ((i & 1) << 6)));
+}
+
 int main(void)
 {
+    channels[0] = SMC_PwrMgmtMode_CH0;
+    channels[1] = SMC_PwrMgmtMode_CH1;
+    channels[2] = SMC_PwrMgmtMode_CH2;
+    channels[3] = SMC_PwrMgmtMode_CH3;
     assert(syspwr_sleep == 8);
     for (int i = 15; i >= 0; i--)
         cycle(i & 4, i & 2, i & 1, (i & 8) ? 0x201234 : 0x1234);
+    idle_control(false);
+    idle_control(true);
+    puts("PASS: four-channel PHYCGEN writes in SICD only, both exits");
     puts("PASS: 16 simulated paths, 98 TOP gates, 26 MIF/DDRPHY power fields");
 }

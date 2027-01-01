@@ -46,6 +46,18 @@ def clocks(source, header, driver):
         for name in re.findall(r"^\s*(\w+),", cache, re.M):
             check(int(offsets[name], 16) not in excluded, f"unsafe replay of {name}")
         print(domain, "mux status offsets excluded:", count, flush=True)
+    check(re.search(r"\.late_mask\s*=\s*exynos8890_top_late_mask,", driver),
+          "TOP restore mask missing")
+    defs = "\n".join(f"#define {key} {value}" for key, value in offsets.items())
+    return "\n".join([defs, top, "static const u32 expected[] = {" + ",".join(names) + "};",
+                      extract(driver, "static u32 exynos8890_top_late_mask(", "\n}")])
+
+
+def restore_test(common, top):
+    check("cache->late_mask = cmu->late_mask;" in common, "mask not registered")
+    return top + "\n" + "\n".join(extract(common, start, "\n}") for start in (
+        "void samsung_clk_restore(", "static void samsung_clk_restore_phase(",
+        "static void samsung_clk_resume("))
 
 
 def build(source, pmu):
@@ -57,6 +69,10 @@ def build(source, pmu):
         "static struct cmu_backup cmu_backup_topmux_list")]
     parts.append(extract(source, "void set_pmu_sys_pwr_reg", "\n}"))
     parts.append(extract(source, "#define\tCENTRALSEQ_PWR_CFG", "pwrcal_writel(CENTRAL_SEQ_MIF_CONFIGURATION, tmp);\n}"))
+    parts.append(extract(source, "int phycgen_ch0;", "\n}"))
+    parts.append(extract(source, "static void smc_get_init_phycgen(", "\n}"))
+    for name in ("syspwr_hwacg_control", "syspwr_hwacg_control_post"):
+        parts.append(extract(source, "static int " + name + "(", "\n}"))
     for name in ("save_cmusfr", "restore_cmusfr", "save_topmuxgate",
                  "restore_topmuxgate", "topmux_enable", "pwrcal_syspwr_prepare",
                  "pwrcal_syspwr_post", "pwrcal_syspwr_earlywakeup"):
@@ -64,6 +80,11 @@ def build(source, pmu):
     body = "\n".join(parts)
     body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
     symbols = set(re.findall(r"\b[A-Z][A-Z0-9_]+\b", body))
+    for i in range(4):
+        name = f"SMC_PwrMgmtMode_CH{i}"
+        check(re.search(rf"#define\s+{name}\s+\(\(void \*\)\(SMC{i}_BASE \+ 0x0238\)\)", source),
+              f"unexpected power register for channel {i}")
+        symbols.add(name)
     symbols -= {"NULL", "ARRAY_SIZE", "CENTRALSEQ_PWR_CFG", "CENTRALSEQ__MIF_PWR_CFG",
                 "CP_CALL", "SLEEP"}
     # A symbolic address is a pointer into host RAM. Never map a device.
@@ -90,21 +111,24 @@ def build(source, pmu):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cal", type=Path, help="trusted Samsung pwrcal/S5E8890 directory")
-    parser.add_argument("kernel", type=Path, help="development kernel checkout")
+    parser.add_argument("kernel", type=Path, help="trusted development kernel checkout")
     parser.add_argument("--cmu-header", type=Path)
     args = parser.parse_args()
     source = (args.cal / "S5E8890-syspwr.c").read_text()
     header = args.cmu_header or args.cal / "S5E8890-cmusfr.h"
     driver = args.kernel / "drivers/clk/samsung/clk-exynos8890.c"
-    clocks(source, header.read_text(), driver.read_text())
+    top = clocks(source, header.read_text(), driver.read_text())
     generated = build(source, (args.cal / "S5E8890-pmusfr.h").read_text())
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp)
         (path / "cal.h").write_text(generated)
-        subprocess.run(["cc", "-std=c11", "-Wall", "-Werror", "-I", tmp,
-                        str(Path(__file__).with_name("simulate.c")), "-o", str(path / "test")],
-                       check=True)
-        subprocess.run([str(path / "test")], cwd=tmp, check=True)
+        common = driver.with_name("clk.c").read_text()
+        (path / "restore.h").write_text(restore_test(common, top))
+        for test in ("simulate.c", "restore.c"):
+            subprocess.run(["cc", "-std=c11", "-Wall", "-Werror", "-I", tmp,
+                            str(Path(__file__).with_name(test)), "-o", str(path / "test")],
+                           check=True)
+            subprocess.run([str(path / "test")], cwd=tmp, check=True)
 
 
 if __name__ == "__main__":

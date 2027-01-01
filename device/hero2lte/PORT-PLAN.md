@@ -152,7 +152,7 @@ Kernel branch `hero2lte-deep-wake`, worktree `wt-deep-wake`, output
 The [Samsung CAL sources maintained by 8890dev](https://github.com/8890dev/android_kernel_samsung_universal8890/tree/cm-14.1_old_201707/drivers/soc/samsung/pwrcal/S5E8890)
 provide the reference sequence. Compare S5E8890-syspwr.c with both SFR
 headers and Ivaylo Ivanov's Exynos8890 clock driver. From the project root,
-use a **trusted** local copy of that CAL directory. The test compiles and
+use **trusted** local CAL and kernel trees. The test compiles and
 executes extracted C functions on the host. It needs Python 3 and a C11
 compiler. No device or privileges are required.
 
@@ -161,12 +161,11 @@ python3 device/hero2lte/retention/audit.py "$CAL_DIR" "$KERNEL_DIR"
 ```
 
 - The generic Samsung syscore callback replays entire saved words. Kernel
-  ba1666c22 excludes mux status from TOP and DISP0. A remaining issue is
-  that Samsung saves 98 TOP muxes with mask 0xffdfffff and restores bit 21
+  ba1666c22 excludes mux status from TOP and DISP0. Samsung saves 98 TOP
+  muxes with mask 0xffdfffff and restores bit 21
   separately **after** the main replay. Seven more gates are enabled outside
-  that split list, including CP2AP_MIF_CLK_USER. Check their ownership and
-  the NSL access convention before implementing the sequence. Equal relative
-  offsets alone do not prove access rights.
+  that split list, including CP2AP_MIF_CLK_USER. Check ownership before
+  programming them. Equal offsets alone do not prove access rights.
 - CAL tests the low nibble of DISP0_STATUS against 0xf at both boundaries.
   A domain off at save has no valid snapshot even if powered on at resume.
   Resolve power-domain access before touching that CMU in syscore.
@@ -176,11 +175,48 @@ python3 device/hero2lte/retention/audit.py "$CAL_DIR" "$KERNEL_DIR"
   sequencer configuration bit 16. Both exit paths set those bits again.
   These are vendor target states, not a rollback of arbitrary prior values.
   Normal resume may release pads. Early wake takes a separate path.
-- The harness models symbolic registers without timing or aliasing. Hardware
-  clock gating, LPI, pad release, idle clock-down and firmware are stubbed.
+- The harness models symbolic registers without timing or aliasing. It
+  runs CAL HWACG code. LPI, pad release, idle clock-down and firmware
+  are stubbed.
   Modem audio is off. No proof yet of DREX self-refresh, PLL lock, regulator
   sequencing or firmware restoring usable RAM before cpu_resume. Establish
   that contract before implementing any MIF writes. Do not run a device test.
+
+### TOP replay and the RAM resume boundary
+
+On hero2lte-deep-wake at e4beeab12 the syscore MMIO restore helper
+preserves the current bit 21 on the 98 selected muxes for PM_SUSPEND_MEM.
+After all Samsung clock caches have replayed it merges the saved gate bits
+in CAL order with fresh reads. Other bits may change between passes.
+This covers the restore side only. If firmware returns with a gate already
+closed, preserving its value cannot open it. Resolve pre-entry gate setup,
+PLL stability, power checks and the firmware handoff before a device test.
+
+In the same Samsung tree, pwrcal-rae.h MAP_IDX uses bits 27:16 and
+pwrcal-rae.c uses bits 15:0 as the register offset. NSL (bit 31) affects
+locking, not the Linux register address. It confers no access permission.
+
+**What the memory code establishes**
+
+- In S5E8890-syspwr.c the SICD family changes PHYCGEN (bit 6 of each
+  SMC_PwrMgmtMode at channel offset 0x238). The SYS_SLEEP paths tested
+  here make zero writes to those four registers. The SICD positive control
+  exercises all four and restores their prior values on both exits.
+- S5E8890-drampara.c loads PwrMgmtTiming0..3 from the ECT timing data
+  for two frequency timing sets. Its payback_sref field is a declaration.
+  S5E8890-dfs.c handles frequency switches. The suspend prepare hook in
+  drivers/devfreq/exynos/exynos8890_bus_mif.c selects a suspend frequency
+  with a modem audio exception. None establishes a self-refresh request
+  or acknowledgement for SYS_SLEEP.
+- Samsung exynos-pm.c hands control to cpu_suspend. Our arm64
+  arch/arm64/kernel/sleep.S cpu_resume needs executable code and page
+  tables, then _cpu_resume reads sleep_save_stash and the saved stack
+  before the C syscore callbacks. RAM must already be readable. Do not
+  try to bring DRAM out of self-refresh in the late clock callback.
+- Still missing is evidence from the matching platform firmware or PMU
+  sequencer specification for entry acknowledgement, rollback before
+  power loss, and restoration of all channels before the resume vector.
+  The host model cannot observe these transitions. No DREX writes added.
 
 ### Before attempting deep sleep
 

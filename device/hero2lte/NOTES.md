@@ -183,6 +183,16 @@ DDRPHY retention value and omitted early-wake gate restore. These results
 cover reference code on a host. No flash, deep wake or power measurement.
 See the [remaining dependencies](PORT-PLAN.md#clock-replay-and-memory-retention-offline-only).
 
+### 2027-01-01 — TOP restore order and RAM boundary, host only
+
+Kernel e4beeab12 passed strict checkpatch and W=1 object builds for the
+common, Exynos ARM64 and Exynos8890 clock drivers. The host harness compiles
+excerpts from both trusted trees. Eight kernel cases checked replay across
+two simulated caches, including a change between passes. Sixteen CAL sleep
+cases and two SICD controls passed. Negative controls caught the wrong gate
+bit, missing late pass and a spurious write to channel 2. No hardware run.
+See [RAM prerequisites](PORT-PLAN.md#top-replay-and-the-ram-resume-boundary).
+
 ### 2027-01-01 — Minimal Edge branch b3e7dd889
 
 Built 22 Exynos DTs with W=1 and dtbs_check without new warnings. Samsung

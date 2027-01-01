@@ -23,8 +23,11 @@ Keep this fork's coordination notes out of upstream PRs.
   The generic CPU idle helper would pass a null resume address.
 - [x] Exclude 132 mux status offsets (ba1666c22) and test Samsung CAL on
   the host. See [retention limits](PORT-PLAN.md#clock-replay-and-memory-retention-offline-only).
-- [ ] **Next** — resolve TOP gate ordering, DISP0 power checks, DREX self-refresh
-  and firmware ownership. Verify internal wake routing. Keep deep disabled until
+- [x] Stage TOP gate restore after the main CMU pass (e4beeab12). Host tests
+  cover CAL order and distinguish SICD PHY clock control from SYS_SLEEP.
+- [ ] **Next** — establish [firmware RAM handoff](PORT-PLAN.md#top-replay-and-the-ram-resume-boundary)
+  and DREX self-refresh acknowledgement. Check TOP gates at entry, PLL lock,
+  DISP0 power and internal wake routing. Keep deep disabled until
   [the retention and recovery gates](PORT-PLAN.md#before-attempting-deep-sleep) pass.
 - [ ] Prototype PCIe suspend/resume with error recovery on a separate development
   branch. Test link training, Wi-Fi reconnect and energy including transitions.
