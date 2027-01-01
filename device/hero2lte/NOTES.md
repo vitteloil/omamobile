@@ -271,6 +271,17 @@ for the S2MPS16 RTC wake from s2idle with a details comment. Both
 patch-apply source checks for #3 were repeated before posting. The
 personal-data check on every posted text was clean. No code change.
 
+### 2027-01-01 — Branches on the forks
+
+Pushed after a personal-data pass. Kernel `vitteloil/linux-omamobile`:
+`hero2lte-deep-wake` (tip e4cba1a5b, tree unchanged from a4708d729; a
+pre-push identity rewrite moved 51 commits from a personal address to
+the GitHub noreply identity) and `omamobile-hero2lte-initial`
+(b3e7dd889). Device `vitteloil/omamobile`: `hero2lte-dev` (9e733c16),
+the 18 commits after the public `hero2lte` branch rebased onto it,
+with the flash staging path neutral (`C:\omamobile-flash`). Older
+local snapshot branches stay local.
+
 ### 2027-01-01 — Minimal Edge branch b3e7dd889
 
 Built 22 Exynos DTs with W=1 and dtbs_check without new warnings. Samsung
