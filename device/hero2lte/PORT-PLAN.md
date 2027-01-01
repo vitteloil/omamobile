@@ -301,6 +301,49 @@ check compares the parent tables and PLL fields against those sources.
   strategy before any deep test. The CP2AP dump entry moved earlier for all
   Exynos8890 users, including the ordinary full replay outside this guard.
 
+### PLL enable recovery and display power checks
+
+Kernel d83555383 on hero2lte-deep-wake extends 480fa6307 for mem suspend.
+The reference is [Samsung CAL via 8890dev](https://github.com/8890dev/android_kernel_samsung_universal8890/tree/cm-14.1_old_201707/drivers/soc/samsung/pwrcal).
+Use the same host command as above with pwrcal-cmu.c in the parent of the
+S5E8890 directory. The test compiles trusted kernel and CAL excerpts only.
+
+**Limited PLL recovery**
+
+S5E8890-pll.c sets CON0 bit 31 and waits for bit 29. S5E8890-cmu.c and
+pwrcal-cmu.c describe the mux status as one-hot at bits 13:12. For the
+eight TOP PLLs and DISP0 PLL, require a previously enabled, locked PLL,
+a retained nonzero lock count and unchanged controls apart from enable
+and lock status. Both the mux request and active status must indicate
+oscclk. Check the entire CMU prefix before enabling candidates, recheck
+each candidate and wait for stable lock before replaying muxes. No rate
+programming or disable/re-enable cycle is attempted. CP sharing still
+blocks TOP recovery. MIF and CPU PLLs remain outside this path.
+
+If a write is rejected, lock times out or controls differ, Samsung cache
+replay stops. A previously restarted PLL may remain enabled. Other syscore
+callbacks may still run. There is no system-level recovery for these
+cases. No deep test until a recovery strategy and firmware RAM guarantees
+are established.
+
+**Display domain access**
+
+- The board DT instantiates DISP0 for DECON0 and DSIM0. DISP1 has a
+  driver descriptor but no CMU node on this board. No new node was added.
+- S5E8890-pmusfr.h and S5E8890-pmu.c give the PMU status offsets 0x4084
+  and 0x41a4. Use the existing non-sleeping PMU regmap. Never force power.
+  At save, a low nibble of 0 skips the domain and 0xf permits access.
+  A partial state, missing regmap or read error aborts entry. At resume
+  require a current snapshot and power on. Otherwise skip that CMU.
+  A sampled status cannot rule out power loss during a register sequence.
+- Exclude 24 DISP0 gate status words and 26 DISP1 gate or mux status
+  words from generic replay across Exynos8890. The board-specific guards
+  apply to mem suspend. Boot setup and s2idle are unchanged.
+- Samsung's disp0_prev/post and disp1_prev/post also handle Q-channels,
+  manual gates and dynamic clock control. The new checks implement no
+  domain power-up or panel reset. Validate those sequences and the DECON,
+  DSIM and panel resume order before relying on screen recovery.
+
 ### Before attempting deep sleep
 
 1. Trace the computed mask and verify the PMU mapping without writing it.

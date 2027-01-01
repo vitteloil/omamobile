@@ -216,6 +216,18 @@ lock bit, omitted control comparison and ignored CP selection. The CAL
 and PSCI stub checks also passed. No phone run or stability measurement.
 See [remaining risks](PORT-PLAN.md#camera-gates-modem-sharing-and-top-plls).
 
+### 2027-01-01 — PLL enable recovery and display power, host only
+
+d83555383 passed strict checkpatch and W=1 clock object builds. A second
+host run passed with AddressSanitizer and UndefinedBehaviorSanitizer. The host
+suite simulated eight TOP PLL restarts and one DISP0 PLL restart. It tested
+rejected writes, lock timeout, conflicting mux status and two simultaneous
+faults. The display checks covered all 16 combinations of power at save
+and restore for two domains, partial states, missing PMU and read errors.
+Negative controls caught an ignored mux status, missing batch lock-count
+check, incorrect power mask handling and stale replay. See the [limits](PORT-PLAN.md#pll-enable-recovery-and-display-power-checks).
+No firmware entry, PMU write, flash or physical screen test.
+
 ### 2027-01-01 — Minimal Edge branch b3e7dd889
 
 Built 22 Exynos DTs with W=1 and dtbs_check without new warnings. Samsung

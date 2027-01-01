@@ -16,7 +16,7 @@ static unsigned *delayed;
 static bool board, entering, drop_first, stuck;
 static int reject, opened, errors, preset;
 #define of_machine_is_compatible(s) (board && !strcmp(s, "samsung,hero2lte"))
-#define regmap_read(...) assert(0)
+
 #define WARN_ON_ONCE(x) (x)
 #define pr_err(...) (++errors)
 
@@ -28,7 +28,34 @@ typedef uint32_t u32;
 #define __iomem
 #define __initconst
 #define regmap_write(...) assert(0)
-struct regmap;
+struct regmap { int status[2]; };
+static struct regmap pmu, *exynos8890_display_pmu = &pmu;
+static bool display;
+static unsigned *recover;
+static int attempts, lock_after;
+static unsigned screen[2][0x10000 / 4], access_count[2];
+
+static int regmap_read(struct regmap *map, u32 offset, unsigned *value)
+{
+    assert(map == &pmu && (offset == 0x4084 || offset == 0x41a4));
+    int status = map->status[offset == 0x41a4];
+    if (status < 0)
+        return status;
+    *value = status;
+    return 0;
+}
+
+static void check_access(void *p)
+{
+    for (unsigned i = 0; i < 2; i++) {
+        if ((uintptr_t)p - (uintptr_t)screen[i] < sizeof(screen[i])) {
+            assert(pmu.status[i] >= 0 && (pmu.status[i] & 15) == 15);
+            access_count[i]++;
+            return;
+        }
+    }
+    assert(0);
+}
 struct samsung_clk_reg_dump { u32 offset, value; };
 struct samsung_clock_reg_cache {
     void *reg_base;
@@ -41,6 +68,8 @@ struct samsung_clock_reg_cache {
     struct samsung_clk_reg_dump *rsuspend;
     unsigned rsuspend_num;
     int (*resume_start)(const struct samsung_clock_reg_cache *);
+    bool skipped;
+    int (*power_state)(void);
 };
 static struct samsung_clock_reg_cache caches[2];
 #define list_for_each_entry(c, head, node) \
@@ -49,6 +78,8 @@ static int pm_suspend_target_state;
 static u32 regs[0x10000 / 4], other, late_count, reads, writes;
 static u32 readl(void *p)
 {
+    if (display)
+        check_access(p);
     reads++;
     if (p == delayed && delay > 0 && !--delay)
         *(u32 *)p |= BIT(29);
@@ -69,6 +100,23 @@ static bool split(u32 offset)
 
 static void writel(u32 value, void *p)
 {
+    if (display)
+        check_access(p);
+    if (p == recover) {
+        assert(value == (*(u32 *)p | BIT(31)) && !(value & BIT(29)));
+        assert(++attempts == 1);
+        if (lock_after >= 0) {
+            *(u32 *)p = value;
+            delayed = p;
+            delay = lock_after;
+        }
+        return;
+    }
+    if (display) {
+        assert(p != &screen[0][DISP_PLL_CON0 / 4]);
+        *(u32 *)p = value;
+        return;
+    }
     if (entering) {
         if (p == &other) {
             other = value;
@@ -253,6 +301,138 @@ static void guard_tests(void)
     puts("PASS: CP routes, six invalid camera parents, eight PLLs, timeout and control drift");
 }
 
+static void recovery_tests(void)
+{
+    /* Firmware kept the divider and lock count but dropped ENABLE. */
+    for (unsigned i = 0; i < 8; i++) {
+        unsigned off = BUS0_PLL_CON0 + i * 0x20;
+        recover = &regs[off / 4];
+        *recover = BIT(31) | BIT(29) | 0x1234;
+        regs[i * 8] = 450;
+        samsung_clk_save(regs, NULL, snapshot, ARRAY_SIZE(snapshot));
+        *recover = 0x1234;
+        attempts = 0;
+        for (int state = 0; state < 4; state++) {
+            if (state == 1)
+                continue;
+            regs[CLK_STAT_MUX_BUS0_PLL / 4 + i] = state << 12;
+            assert(exynos8890_top_resume_start(caches) == -EIO && !attempts);
+        }
+        regs[CLK_STAT_MUX_BUS0_PLL / 4 + i] = BIT(12);
+        regs[enable[i] / 4] |= BIT(12);
+        assert(exynos8890_top_resume_start(caches) == -EIO && !attempts);
+        regs[enable[i] / 4] &= ~BIT(12);
+        regs[i * 8]++;
+        assert(exynos8890_top_resume_start(caches) == -EIO && !attempts);
+        regs[i * 8]--;
+        regs[G3D_PLL_CON1 / 4]++;
+        assert(exynos8890_top_resume_start(caches) == -EIO && !attempts);
+        regs[G3D_PLL_CON1 / 4]--;
+        lock_after = -1;
+        assert(exynos8890_top_resume_start(caches) == -EIO && attempts == 1);
+        attempts = 0;
+        lock_after = 0;
+        assert(exynos8890_top_resume_start(caches) == -ETIMEDOUT && attempts == 1);
+        assert(!(*recover & BIT(29)));
+        *recover = 0x1234;
+        attempts = 0;
+        lock_after = 6;
+        assert(exynos8890_top_resume_start(caches) > 0 && attempts == 1);
+        assert(*recover == (BIT(31) | BIT(29) | 0x1234));
+        delayed = recover = NULL;
+    }
+    /* Reject the batch before touching BUS0 if a later PLL is unsafe. */
+    unsigned *bus0 = &regs[BUS0_PLL_CON0 / 4], *bus1 = &regs[BUS1_PLL_CON0 / 4];
+    *bus0 = *bus1 = 0x1234;
+    recover = bus0;
+    attempts = 0;
+    regs[BUS1_PLL_LOCK / 4]++;
+    assert(exynos8890_top_resume_start(caches) == -EIO && !attempts);
+    regs[BUS1_PLL_LOCK / 4]--;
+    *bus1 |= BIT(31);
+    assert(exynos8890_top_resume_start(caches) == -ETIMEDOUT && !attempts);
+    recover = NULL;
+    puts("PASS: eight enable-only recoveries, mux/lock/config vetoes, rejected writes and timeouts");
+}
+
+static void display_tests(void)
+{
+    static struct samsung_clk_reg_dump d0[ARRAY_SIZE(disp0_clk_regs)];
+    static struct samsung_clk_reg_dump d1[ARRAY_SIZE(disp1_clk_regs)];
+    display = board = true;
+    pm_suspend_target_state = PM_SUSPEND_MEM;
+    caches[0] = (struct samsung_clock_reg_cache){
+        .reg_base = screen[0], .rdump = d0, .rd_num = ARRAY_SIZE(d0),
+        .power_state = exynos8890_disp0_power, .resume_start = exynos8890_disp0_resume_start
+    };
+    caches[1] = (struct samsung_clock_reg_cache){
+        .reg_base = screen[1], .rdump = d1, .rd_num = ARRAY_SIZE(d1),
+        .power_state = exynos8890_disp1_power
+    };
+    for (unsigned i = 0; i < ARRAY_SIZE(d0); i++)
+        d0[i].offset = disp0_clk_regs[i];
+    for (unsigned i = 0; i < ARRAY_SIZE(d1); i++)
+        d1[i].offset = disp1_clk_regs[i];
+    exynos8890_display_pmu = NULL;
+    assert(samsung_clk_suspend(NULL) == -ENODEV);
+    exynos8890_display_pmu = &pmu;
+    for (int j = 0; j < 2; j++) {
+        pmu.status[1 - j] = 0;
+        for (int k = 1; k < 15; k++) {
+            pmu.status[j] = k;
+            assert(samsung_clk_suspend(NULL) == -EBUSY);
+        }
+        pmu.status[j] = -EIO;
+        assert(samsung_clk_suspend(NULL) == -EIO);
+    }
+    for (int mode = 15; mode >= 0; mode--) {
+        for (int j = 0; j < 2; j++) {
+            pmu.status[j] = mode & BIT(j) ? 0x1f : 0;
+            screen[j][0x200 / 4] = 0x40 + j;
+        }
+        assert(!samsung_clk_suspend(NULL));
+        for (int j = 0; j < 2; j++) {
+            pmu.status[j] = mode & BIT(j + 2) ? 15 : 0;
+            screen[j][0x200 / 4] = 0;
+            access_count[j] = 0;
+        }
+        samsung_clk_resume(NULL);
+        for (int j = 0; j < 2; j++) {
+            bool valid = (mode & (5 << j)) == (5 << j);
+            assert(!!access_count[j] == valid);
+            assert(screen[j][0x200 / 4] == (valid ? 0x40u + j : 0));
+        }
+    }
+    pmu.status[0] = pmu.status[1] = 15;
+    assert(!samsung_clk_suspend(NULL));
+    pmu.status[0] = -EIO;
+    pmu.status[1] = 3;
+    access_count[0] = access_count[1] = 0;
+    samsung_clk_resume(NULL);
+    assert(!access_count[0] && !access_count[1]);
+
+    pmu.status[0] = 15;
+    pmu.status[1] = 0;
+    screen[0][DISP_PLL_LOCK / 4] = 450;
+    recover = &screen[0][DISP_PLL_CON0 / 4];
+    *recover = BIT(31) | BIT(29) | 0x1234;
+    screen[0][CLK_CON_MUX_DISP_PLL / 4] = BIT(12);
+    assert(!samsung_clk_suspend(NULL));
+    *recover = 0x1234;
+    screen[0][CLK_CON_MUX_DISP_PLL / 4] = 0;
+    critical = attempts = 0;
+    screen[0][CLK_STAT_MUX_DISP_PLL / 4] = BIT(13);
+    samsung_clk_resume(NULL);
+    assert(critical == 1 && !attempts);
+    critical = 0;
+    screen[0][CLK_STAT_MUX_DISP_PLL / 4] = BIT(12);
+    lock_after = 4;
+    samsung_clk_resume(NULL);
+    assert(!critical && attempts == 1 && (*recover & BIT(29)));
+    assert(screen[0][CLK_CON_MUX_DISP_PLL / 4] == BIT(12));
+    puts("PASS: display power transitions, partial states, PMU errors and DISP PLL recovery");
+}
+
 int main(void)
 {
     for (int state = 0; state <= PM_SUSPEND_MEM; state++) {
@@ -276,6 +456,8 @@ int main(void)
     preset = 104;
     entry(3, true, -1, -1, false, false);
     guard_tests();
+    recovery_tests();
+    display_tests();
     puts("PASS: entry checks including all 104 rejected enables, lock loss and rollback");
     puts("PASS: 8 kernel replay cases, exact CAL order across two CMUs");
 }

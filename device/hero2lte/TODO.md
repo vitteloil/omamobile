@@ -30,9 +30,11 @@ Keep this fork's coordination notes out of upstream PRs.
   on the host. Superseded for the seven remaining gates by the next change.
 - [x] Handle six camera gates, guard modem sharing and check eight TOP PLLs
   in 480fa6307. See [host-only limits](PORT-PLAN.md#camera-gates-modem-sharing-and-top-plls).
-- [ ] **Next** — establish firmware PLL retention and recovery on lock failure.
-  Find PMU or firmware evidence for DREX self-refresh acknowledgement and
-  recovery. Check DISP0 power and internal wake routing. Keep deep disabled until
+- [x] Simulate [enable-only PLL recovery and display power checks](PORT-PLAN.md#pll-enable-recovery-and-display-power-checks)
+  on d83555383. No hardware run or domain power-up.
+- [ ] **Next** — trace DISP0 Q-channel and DECON/DSIM/panel resume ordering.
+  Define recovery for failed PLL lock or lost configuration. Find PMU or firmware
+  evidence for DREX self-refresh and verify internal wake routing. Keep deep disabled until
   [the retention and recovery gates](PORT-PLAN.md#before-attempting-deep-sleep) pass.
 - [ ] Prototype PCIe suspend/resume with error recovery on a separate development
   branch. Test link training, Wi-Fi reconnect and energy including transitions.

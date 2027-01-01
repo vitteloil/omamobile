@@ -23,6 +23,11 @@ def clock_sources(cal, driver):
     cmu = (cal / "S5E8890-cmu.c").read_text()
     pll = (cal / "S5E8890-pll.c").read_text()
     dfs = (cal / "S5E8890-dfs.c").read_text()
+    for name in ("BUS0", "BUS1", "BUS2", "BUS3", "MFC", "ISP", "AUD", "G3D", "DISP"):
+        check(re.search(rf"CLK_STAT_MUX_{name}_PLL,\s*12,\s*2,", cmu),
+              f"unexpected status field for {name}")
+    check("mux_stat == (1 << src)" in (cal.parent / "pwrcal-cmu.c").read_text(),
+          "CAL mux status encoding changed")
     for family in ("141XX", "1431X"):
         for field, bit in (("ENABLE", 31), ("LOCKED", 29)):
             check(re.search(rf"#define\s+PLL{family}_{field}\s+{bit}\b", pll),
@@ -60,12 +65,13 @@ def clocks(source, header, driver):
         check(int(offsets[name], 16) == int(vendor[name], 16), f"offset mismatch {name}")
     backup = extract(source, "static struct cmu_backup cmu_backup_list", "\n};")
     saved = set(re.findall(r"\{\s*(\w+),", backup))
-    for domain, count in (("top", 105), ("disp0", 27)):
+    for domain, count in (("top", 105), ("disp0", 51), ("disp1", 26)):
         cache = extract(driver, f"static const unsigned long {domain}_clk_regs[]", "\n};")
         vendor_regs = {name: int(addr, 16) for name, addr in re.findall(
             rf"#define\s+(\w+)\s+\(\(void \*\)\(CMU_{domain.upper()}_BASE \+ (0x\w+)", header)}
         status = {name: addr for name, addr in vendor_regs.items()
-                  if name.startswith("CLK_STAT_MUX_") and name in offsets}
+                  if (name.startswith("CLK_STAT_MUX_") or
+                      (domain != "top" and name.startswith("CG_CTRL_STAT_"))) and name in offsets}
         check(len(status) == count, f"unexpected {domain} mux status count")
         for name, addr in status.items():
             check(int(offsets[name], 16) == addr, f"status offset drift {name}")
@@ -74,7 +80,7 @@ def clocks(source, header, driver):
               f"Samsung now restores {domain} status")
         for name in re.findall(r"^\s*(\w+),", cache, re.M):
             check(int(offsets[name], 16) not in excluded, f"unsafe replay of {name}")
-        print(domain, "mux status offsets excluded:", count, flush=True)
+        print(domain, "status offsets excluded:", count, flush=True)
     check(re.search(r"\.late_mask\s*=\s*exynos8890_top_late_mask,", driver),
           "TOP restore mask missing")
     entry = extract(source, "static void topmux_enable(", "\n}")
@@ -88,12 +94,27 @@ def clocks(source, header, driver):
           "TOP preparation missing")
     check(re.search(r"\.resume_start\s*=\s*exynos8890_top_resume_start,", driver),
           "TOP resume check missing")
+    for index in (0, 1):
+        info = extract(driver, f"static const struct samsung_cmu_info disp{index}_cmu_info", "\n};")
+        check(re.search(rf"\.power_state\s*=\s*exynos8890_disp{index}_power,", info),
+              "display power check missing")
+        if not index:
+            check("exynos8890_disp0_resume_start" in info, "display PLL hook missing")
     defs = "\n".join(f"#define {key} {value}" for key, value in offsets.items())
     defs += "\n" + "\n".join(re.findall(r"^#define TOP_PLL_.*$", driver, re.M))
-    return "\n".join([defs, top, "static const u32 expected[] = {" + ",".join(names) + "};",
+    disp = [extract(driver, f"static const unsigned long disp{i}_clk_regs[]", "\n};")
+            for i in (0, 1)]
+    return "\n".join([defs, top, *disp, "static const u32 expected[] = {" + ",".join(names) + "};",
                       "static const u32 enable[] = {" + ",".join(enabled) + "};",
                       extract(driver, "static u32 exynos8890_top_late_mask(", "\n}"),
                       extract(driver, "static bool exynos8890_top_ap_only(", "\n}"),
+                      extract(driver, "static int exynos8890_wait_pll(", "\n}"),
+                      extract(driver, "static bool exynos8890_pll_on_osc(", "\n}"),
+                      extract(driver, "static int exynos8890_resume_plls(", "\n}"),
+                      extract(driver, "static int exynos8890_display_power(", "\n}"),
+                      extract(driver, "static int exynos8890_disp0_power(", "\n}"),
+                      extract(driver, "static int exynos8890_disp1_power(", "\n}"),
+                      extract(driver, "static int exynos8890_disp0_resume_start(", "\n}"),
                       extract(driver, "static int exynos8890_top_plls(", "\n}"),
                       extract(driver, "static int exynos8890_top_resume_start(", "\n}"),
                       extract(driver, "static bool exynos8890_top_camera_ready(", "\n}"),
@@ -102,6 +123,7 @@ def clocks(source, header, driver):
 
 
 def restore_test(common, top):
+    check("cache->power_state = cmu->power_state;" in common, "power check not registered")
     check("cache->resume_start = cmu->resume_start;" in common, "resume check not registered")
     check("cache->prepare_sleep = cmu->prepare_sleep;" in common, "preparation not registered")
     check("cache->late_mask = cmu->late_mask;" in common, "mask not registered")
@@ -143,6 +165,8 @@ def build(source, pmu):
                           for i, name in enumerate(sorted(symbols)))
     offsets = {name: int(value, 16) for name, value in re.findall(
         r"#define\s+(\w+)\s+\(\(void \*\)\(PMU_ALIVE_BASE \+ (0x\w+)\)\)", pmu)}
+    check(offsets["DISP0_STATUS"] == 0x4084 and offsets["DISP1_STATUS"] == 0x41a4,
+          "unexpected PMU display offsets")
     memory = sorted((offsets[name], name) for name in symbols
                     if name.endswith("_SYS_PWR_REG") and ("MIF" in name or "DDRPHY" in name))
     expected = {
