@@ -79,13 +79,19 @@ Keep this fork's coordination notes out of upstream PRs.
 
 ## Coordination with H0R1Z0N
 
-- [ ] [#3](https://github.com/H0R1Z0N/linux-omamobile/issues/3) — Edge test
-  requested. Watchdog patch `6e09b69c9` and pinctrl patch `25d346fe8` apply
-  to the respective source trees. Ask how the standalone S7 test handled
-  watchdog and touch. Local draft only.
-- [ ] Share S2MPS16 RTC wake results after testing. Keep system sleep separate
-  from [#9 CPU idle](https://github.com/H0R1Z0N/linux-omamobile/issues/9).
-  Local draft only. Credit Ivaylo Ivanov for the RTC driver.
+- [ ] [#3](https://github.com/H0R1Z0N/linux-omamobile/issues/3) — the Edge
+  preflight question was posted on 2027-01-01; the Edge kexec test itself
+  is still not run. Watchdog patch `6e09b69c9` and pinctrl patch `25d346fe8`
+  apply to the respective source trees (checked again before posting).
+  Awaiting H0R1Z0N's reply on how the standalone S7 test handled the touch
+  IRQ and the watchdog handoff.
+- [x] Share S2MPS16 RTC wake results after testing. Posted as
+  [#12](https://github.com/H0R1Z0N/linux-omamobile/issues/12) on 2027-01-01
+  with a details comment, kept separate from
+  [#9 CPU idle](https://github.com/H0R1Z0N/linux-omamobile/issues/9).
+  Credit Ivaylo Ivanov for the RTC driver.
+- [x] Posted the PCIe sleep measurements on
+  [#5](https://github.com/H0R1Z0N/linux-omamobile/issues/5) on 2027-01-01.
 - [x] USB tuning and touchscreen retry integrated in herolte-shared.
   [#1](https://github.com/H0R1Z0N/linux-omamobile/issues/1) still awaits S7 results.
 - [x] Shared charging, SPI audio, keys and display findings on the

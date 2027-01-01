@@ -44,21 +44,6 @@ excluded and will be overwritten when the Arch root is installed.
 - Forced restart: hold Power + Volume Down about 7 s.
 - No fastboot on this bootloader; no A/B slots.
 
-## Screen at boot and at a wake (2026-12-28)
-
-- The init draws Omarchy's logo (`INITRAMFS_SPLASH=1`). A build host without
-  Omarchy's theme or ImageMagick needs `SPLASH_BGRA_GZ`, made with the
-  `magick` line in `bin/omamobile`; without it the image boots with text.
-- Then Plymouth (`--graphical-boot`, `--retain-splash`), then
-  `omamobile-hero2lte-splash` over Hyprland until the session is locked.
-- Power wakes the screen. Read from the framebuffer: the lock at 0.7 s, black
-  from 1.2 to 2.8 s (Hyprland's first llvmpipe frame), then the lock. A second
-  press within 4 s of the wake keeps the screen on (`keys-wake-guard-ms`).
-- The locked screen goes dark by the lock's own timer, not the idle one:
-  30 s here (`OMAMOBILE_LOCK_BLANK_MS`), 10 s on other phones. The idle lock
-  is `idle.lock` in `~/.config/omarchy/shell.json`: 60 s by default, set to
-  300 by hand on the first phone.
-
 ## Build and test results
 
 See [TODO.md](TODO.md) for active tests and outstanding work.
@@ -274,6 +259,17 @@ table order, unverified Q-channel writes, removed recheck, removed
 prepare hook, oscillator marker moved to bit 26) were all detected.
 No flash, phone test or deep sleep. See
 [evidence and limits](PORT-PLAN.md#entry-parking-and-sys_sleep-table-evidence).
+
+### 2027-01-01 — Issue board updates
+
+Posted the pending drafts on H0R1Z0N's issue board: the Edge preflight
+question on [#3](https://github.com/H0R1Z0N/linux-omamobile/issues/3#issuecomment-8288097189),
+the PCIe sleep measurements on
+[#5](https://github.com/H0R1Z0N/linux-omamobile/issues/5#issuecomment-8288097498),
+and a new [#12](https://github.com/H0R1Z0N/linux-omamobile/issues/12)
+for the S2MPS16 RTC wake from s2idle with a details comment. Both
+patch-apply source checks for #3 were repeated before posting. The
+personal-data check on every posted text was clean. No code change.
 
 ### 2027-01-01 — Minimal Edge branch b3e7dd889
 
