@@ -8,10 +8,10 @@ Keep this fork's coordination notes out of upstream PRs.
 
 - [x] 60-minute USB s2idle passed on `134ab6009` (1 h 00 min 09 s).
   Six successes, zero failures. See [results](NOTES.md#build-and-test-results).
-- [ ] **Next** — battery drain with USB unplugged. Plan the wake and reconnection
-  first. Prompt the operator by voice and beeps when needed. Record elapsed time,
-  charge counter if available, capacity, temperature and wake reason. Compare
-  screen-off idle and s2idle under the same radio and display conditions.
+- [x] Battery test on 2027-01-01. Screen-off idle 319 mA, s2idle 199 mA.
+  RTC wake succeeded on battery (7/7 overall). See [measurements](NOTES.md#build-and-test-results).
+- [ ] **Next** — investigate residual s2idle drain. Repeat with matched Wi-Fi
+  state, reverse the order and measure a longer interval before estimating runtime.
 - [ ] Repeat sleep cycles and verify Wi-Fi and USB recovery. Check service
   watchdog policy and RCU workaround before proposing general use.
 - [ ] Verify desktop brightness on the native panel, power-key wake and GPU

@@ -80,6 +80,23 @@ were active and thawed, no failed units or watchdog timeout. The RCU timer
 ran at 12:49:48 and suppression was 0 at 12:49:54. USB remained connected.
 The fuel gauge exposes charge_now, capacity and temp for the battery test.
 
+### 2027-01-01 — Battery drain on 7.3.0-rc6-omamobile-push1-g134ab6009e2a
+
+USB unplugged throughout. After 90 s settling, measured the MAX170xx QH
+charge_counter delta divided by elapsed hours. Display disabled at each
+sample. Wi-Fi enabled, with connectivity interrupted by sleep. Times UTC.
+
+| Phase | Interval | Counter (µAh) | Mean | Capacity | Temperature |
+|---|---|---|---|---|---|
+| Screen off, awake | 13:06:07–13:26:10 | 3872500 → 3766000 | 318.7 mA | 98 → 95% | 29.5 → 30.0 °C |
+| s2idle including entry | 13:26:10–13:46:16 | 3766000 → 3699500 | 198.5 mA | 95 → 92% | 30.0 → 28.4 °C |
+
+The kernel entered s2idle at 13:26:11 and woke on PMIC IRQ 49 at 13:46:16.
+Same boot, seven successes and no failures. Wi-Fi reconnected and RCU stall
+detection resumed. Current fell by 37.7% in this single sequential comparison.
+Awake samples were taken once per minute, sleep samples only at the boundaries.
+Radio state and temperature can affect this result. No runtime extrapolation.
+
 ### 2027-01-01 — Minimal Edge branch b3e7dd889
 
 Built 22 Exynos DTs with W=1 and dtbs_check without new warnings. Samsung
